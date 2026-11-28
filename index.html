@@ -251,7 +251,8 @@ function vDuesA(){
   const filtered=l.filter(x=>(filter==='all'||x.status===filter)&&(unitFilter==='all'||x.unit===unitFilter));
   const n=s=>l.filter(x=>x.status===s).length;
   const rank={pending:0,unpaid:1,paid:2};
-  const rows=[...filtered].sort((a,b)=>(rank[a.status]??9)-(rank[b.status]??9)||a.unit.localeCompare(b.unit,'en',{numeric:true}));
+  const byUnit=(a,b)=>a.unit.localeCompare(b.unit,'en',{numeric:true})||a.id.localeCompare(b.id);
+  const rows=[...filtered].sort((a,b)=>superadmin?((rank[a.status]??9)-(rank[b.status]??9)||byUnit(a,b)):byUnit(a,b));
 
   $('#v').innerHTML=`
     ${superadmin?`
