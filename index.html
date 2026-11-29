@@ -1743,7 +1743,7 @@ admUI();
  /* ===== المشاريع ===== */
 S.pj=[];S.po=[];
 let pjSel=null,pjF={t:'m',sh:'1',a:[]},pjDr={},pjFl='all',pjUid=null,pjAdm=null,pjUn=[];
-const PS={new:['غير مسدد','bad'],pending:['قيد المراجعة','wn'],paid:['تم استلام المبلغ','ok'],done:['تم التسليم/التنفيذ','ok'],cancelled:['ملغي','mu']};
+const PS={draft:['مسودة','mu'],new:['غير مسدد','bad'],pending:['قيد المراجعة','wn'],paid:['تم استلام المبلغ','ok'],done:['تم التسليم/التنفيذ','ok'],cancelled:['ملغي','mu']};
 const pjTot=a=>a.reduce((s,i)=>s+i.p*i.q,0);
 const pjLine=o=>(o.items||[]).filter(i=>i.q>0).map(i=>i.n+(i.q>1?' × '+i.q:'')).join('، ');
 const pjWa=p=>{let d=String(p||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.length===11&&d.startsWith('0'))d='2'+d;else if(d.length===10&&d.startsWith('1'))d='20'+d;return d.length>=11?d:''};
@@ -2067,7 +2067,7 @@ function pjRep(){
     secs:[
       {name:'كميات التوريد',head:['البند','السعر','الكمية المطلوبة','الكمية المسددة','الإجمالي'],rows:Object.keys(g).map(k=>[k,g[k].p,g[k].q,g[k].pq,g[k].a])},
       {name:'قائمة التسليم',head:['الوحدة','الساكن','التفاصيل','المبلغ'],rows:o.filter(x=>x.status==='paid').map(x=>[ulabel(x.unit),un(x),pjLine(x),x.total])},
-      {name:'كل الطلبات',all:1,head:['الوحدة','الساكن','التفاصيل','الإجمالي','الحالة'],rows:o.map(x=>[ulabel(x.unit),un(x),pjLine(x),x.total,PS[x.status][0]])}
+      {name:'كل الطلبات',all:1,head:['الوحدة','الساكن','التفاصيل','الإجمالي','الحالة'],rows:o.map(x=>[ulabel(x.unit),un(x),pjLine(x),x.total,(PS[x.status]||[x.status||'غير معروفة'])[0]])}
     ]};
 }
 const pjTbl=s=>`<div class="card" style="overflow-x:auto"><b>${esc(s.name)}</b><table class="pjt"><tr>${s.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>${s.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${s.head.length}" class="mu">لا توجد بيانات</td></tr>`}</table></div>`;
@@ -2104,11 +2104,11 @@ function pjAdminProj(){
   if(pjSel==='*')return pjView(pjRep());
   const p=S.pj.find(x=>x.id===pjSel);
   if(!p){return '<div class="mu">جارٍ التحميل…</div><button class="s" onclick="pjBack()">← رجوع</button>'}
-  const rk={pending:0,paid:1,new:2,done:3};
+  const rk={pending:0,paid:1,new:2,draft:3,done:4};
   const os=S.po.filter(x=>x.pid===p.id&&x.status!=='cancelled'&&(pjFl==='all'||x.status===pjFl)).sort((a,b)=>(rk[a.status]-rk[b.status])||pjSort(a,b));
   const fl=[['all','كل الطلبات'],['pending','بانتظار المراجعة'],['new','غير مسدد'],['paid','بانتظار التسليم'],['done','تم التسليم']];
   const cards=os.map(o=>{
-    const st=PS[o.status],u=pjUser(o.unit);
+    const st=PS[o.status]||[o.status||'حالة غير معروفة','mu'],u=pjUser(o.unit);
     return `<div class="card"><div class="row"><b>${esc(ulabel(o.unit))}${u.name?' — '+esc(u.name):''}</b><b class="${st[1]}">${st[0]}</b></div><div>${esc(pjLine(o))}</div><div class="mu">${o.kind==='base'?'الطلب الأساسي':'طلب إضافات'} · الإجمالي <b>${o.total}</b> جنيه</div><div>${o.receipt?`<button class="s" onclick="pjRc('${o.id}')">عرض الإيصال</button>`:''}${!superadmin&&(o.status==='new'||o.status==='pending')?`<button class="s" onclick="confirmCashProject('${o.id}')">✓ تأكيد استلام المبلغ</button>`:''}${!superadmin&&o.status==='pending'?`<button class="s" onclick="pjSet('${o.id}','new')">✕ رفض الإيصال</button>`:''}${o.status==='paid'?`<button class="s" onclick="pjSet('${o.id}','done')">📦 تأكيد التسليم/التنفيذ</button>`:''}${superadmin&&o.status==='paid'?`<button class="d" onclick="confirmProjectReset('${o.id}')">إعادة إلى قيد المراجعة</button>`:''}</div></div>`;
   }).join('')||'<div class="mu">لا توجد طلبات</div>';
   return pjView(pjRep())+`<div class="noprint"><h2>إدارة الطلبات</h2><select onchange="pjFilt(this.value)">${fl.map(f=>`<option value="${f[0]}" ${pjFl===f[0]?'selected':''}>${f[1]}</option>`).join('')}</select>${cards}</div>`;
