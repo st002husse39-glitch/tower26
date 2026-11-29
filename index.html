@@ -49,7 +49,7 @@ nav button.on{color:var(--pr);font-weight:700}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword,updatePassword,EmailAuthProvider,reauthenticateWithCredential} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDocs,writeBatch,query,where,arrayUnion,increment,Timestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,arrayUnion,increment,Timestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {getMessaging,getToken} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
 const CFG={apiKey:"AIzaSyAR1WLDgsyxZmClQhXwWzyhk-YJDQvCV3Q",authDomain:"safwa-towers-b26.firebaseapp.com",projectId:"safwa-towers-b26",storageBucket:"safwa-towers-b26.firebasestorage.app",messagingSenderId:"39177856586",appId:"1:39177856586:web:40a41d72bc0947caa128b3"};
@@ -843,6 +843,56 @@ window.rebuildCashSummary=()=>{
   wr(async()=>{await setDoc(doc(db,'settings','cashSummary'),{approvedExpenses:total,unitCount:UNITS.length,updatedAt:Date.now()},{merge:true});alert('تمت مزامنة إجمالي المصروفات المعتمدة.');});
 };
 
+function backupValue(value){
+  if(value&&typeof value.toMillis==='function'&&typeof value.toDate==='function'){
+    return {__firestoreType:'timestamp',seconds:value.seconds,nanoseconds:value.nanoseconds};
+  }
+  if(Array.isArray(value))return value.map(backupValue);
+  if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,backupValue(v)]));
+  return value;
+}
+window.downloadFirestoreBackup=async()=>{
+  if(!superadmin)return alert('تنزيل النسخة الاحتياطية متاح للسوبر أدمن فقط');
+  const button=$('#firestoreBackupButton');
+  if(button){button.disabled=true;button.textContent='جارٍ جمع البيانات…'}
+  try{
+    const ok=confirm('سيتم قراءة جميع مستندات مجموعات التطبيق لإنشاء ملف JSON على هذا الجهاز. تُحتسب قراءة لكل مستند وقد يستغرق التنزيل بعض الوقت.\n\nالملف يتضمن سجلات Firestore، ولا يتضمن حسابات تسجيل الدخول أو كلمات المرور. تابع؟');
+    if(!ok)return;
+    const names=['users','announcements','dues','projects','orders','expenses','requests','polls','votes','pollFeedback'];
+    const collections={};let total=0;
+    for(const name of names){
+      const snap=await getDocs(collection(db,name));
+      collections[name]=snap.docs.map(d=>({id:d.id,data:backupValue(d.data())}));
+      total+=snap.size;
+      if(button)button.textContent=`جارٍ النسخ… ${total} سجل`;
+    }
+    const settings={};
+    for(const id of ['pay','cashSummary']){
+      const snap=await getDoc(doc(db,'settings',id));
+      settings[id]=snap.exists()?backupValue(snap.data()):null;
+    }
+    const backup={
+      format:'tower26-firestore-backup',
+      formatVersion:1,
+      projectId:CFG.projectId,
+      exportedAt:new Date().toISOString(),
+      note:'Firestore application data only. Firebase Authentication accounts and passwords are not included.',
+      collections,
+      settings
+    };
+    const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json;charset=utf-8'});
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download=`tower26-backup-${new Date().toISOString().replace(/[:.]/g,'-')}.json`;
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    alert(`اكتمل إنشاء النسخة: ${total} مستندًا عبر ${names.length} مجموعة، وإعدادات الدفع والصندوق. احفظ الملف في مكان آمن خارج هذا الجهاز.`);
+  }catch(e){
+    console.error('Firestore backup failed',e);
+    alert('لم يكتمل النسخ ولم يتم تنزيل ملف؛ تعذر قراءة جميع البيانات. تحقق من صلاحيات قراءة Firestore ثم أعد المحاولة.\n\n'+(e.code||e.message));
+  }finally{
+    if(button){button.disabled=false;button.textContent='تنزيل نسخة بيانات التطبيق (JSON)'}
+  }
+};
+
 let cashReportMonth=month0();
 function cashPaidMonth(d){
   const p=d.paidAt;
@@ -903,7 +953,7 @@ function vCash(){
     ...report.approvedExpenses.map(x=>({ts:Date.parse(x.spentAt||'')||0,date:x.spentAt||'—',title:x.title||'مصروف',detail:x.description||'',amount:+x.amount||0,kind:'expense',status:'معتمد'}))
   ].sort((a,b)=>a.ts-b.ts);
   $('#v').innerHTML=`
-    <div class="card"><div class="row"><h2>صندوق العمارة</h2><span class="ok">للسوبر يوزر</span></div><div class="mu">ملخص الإيرادات والمصروفات المعتمدة. المصروفات قيد المراجعة أو المرفوضة لا تخصم من الرصيد.</div><button class="s" onclick="rebuildCashSummary()">إعادة مزامنة إجمالي المصروفات المعتمدة</button></div>
+    <div class="card"><div class="row"><h2>صندوق العمارة</h2><span class="ok">للسوبر يوزر</span></div><div class="mu">ملخص الإيرادات والمصروفات المعتمدة. المصروفات قيد المراجعة أو المرفوضة لا تخصم من الرصيد.</div><button class="s" onclick="rebuildCashSummary()">إعادة مزامنة إجمالي المصروفات المعتمدة</button><hr><b>نسخة بيانات التطبيق</b><div class="mu">تنزيل سجلات Firestore بصيغة JSON. تشمل البيانات التشغيلية والإيصالات المضمّنة، ولا تشمل حسابات الدخول أو كلمات المرور. يُستهلك من قراءة قاعدة البيانات عند التنزيل.</div><button id="firestoreBackupButton" onclick="downloadFirestoreBackup()">تنزيل نسخة بيانات التطبيق (JSON)</button></div>
     <div class="g">
       <div class="card"><div class="mu">الرصيد الحالي</div><h1 class="${balance<0?'bad':'ok'}">${money(balance)} جنيه</h1><div class="mu">المبالغ المعتمدة فعليًا</div></div>
       <div class="card"><div class="mu">إجمالي الإيرادات</div><h2 class="ok">${money(income)} جنيه</h2><div class="mu">${incomeRows.length} عملية مدفوعة</div></div>
