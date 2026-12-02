@@ -456,7 +456,14 @@ window.confirmDuesReset=id=>{
   });
 };
 
-window.rc=id=>{$('#oi').src=S.dues.find(x=>x.id===id).receipt;$('#ov').style.display='flex'};
+const safeReceipt=r=>typeof r==='string'&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(r)?r:'';
+const showReceiptOverlay=(src,boxCss,imgCss)=>{
+  const s=safeReceipt(src);if(!s)return alert('صورة الإيصال غير صالحة');
+  const d=document.createElement('div');d.style.cssText=boxCss;
+  const im=document.createElement('img');im.src=s;im.style.cssText=imgCss;
+  d.appendChild(im);d.onclick=()=>d.remove();document.body.appendChild(d);
+};
+window.rc=id=>{const s=safeReceipt(S.dues.find(x=>x.id===id).receipt);if(!s)return alert('صورة الإيصال غير صالحة');$('#oi').src=s;$('#ov').style.display='flex'};
 
 function vReq(){
   const r=[...S.req].sort((a,b)=>b.ts-a.ts);
@@ -818,11 +825,7 @@ function vMe(){
 window.showExpenseReceipt=id=>{
   const x=S.expenses.find(e=>e.id===id);
   if(!x||!x.receipt)return alert('لا توجد صورة إيصال لهذا المصروف');
-  const d=document.createElement('div');
-  d.style.cssText='position:fixed;inset:0;background:#000d;display:flex;align-items:center;justify-content:center;z-index:30;padding:20px';
-  d.innerHTML='<img src="'+x.receipt+'" style="max-width:95%;max-height:90%;object-fit:contain">';
-  d.onclick=()=>d.remove();
-  document.body.appendChild(d);
+  showReceiptOverlay(x.receipt,'position:fixed;inset:0;background:#000d;display:flex;align-items:center;justify-content:center;z-index:30;padding:20px','max-width:95%;max-height:90%;object-fit:contain');
 };
 let expenseStatusFilter='all',expenseMonthFilter='all';
 function expenseFilterBox(list){
@@ -2116,10 +2119,7 @@ function pjAdminProj(){
 window.pjFilt=v=>{pjFl=v;pjRe()};
 window.pjRc=id=>{
   const o=S.po.find(x=>x.id===id);if(!o||!o.receipt)return;
-  const d=document.createElement('div');
-  d.style.cssText='position:fixed;inset:0;background:#000d;display:flex;align-items:center;justify-content:center;z-index:30';
-  d.innerHTML='<img src="'+o.receipt+'" style="max-width:95%;max-height:90%">';
-  d.onclick=()=>d.remove();document.body.appendChild(d);
+  showReceiptOverlay(o.receipt,'position:fixed;inset:0;background:#000d;display:flex;align-items:center;justify-content:center;z-index:30','max-width:95%;max-height:90%');
 };
 
 window.confirmCashProject=id=>{
@@ -2498,4 +2498,4 @@ function pjUp(id,file){
 pjW();pjSync();
 </script>
 </body>
-</html>
+ </html>
