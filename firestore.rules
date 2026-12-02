@@ -63,16 +63,21 @@ function myUnit() {
   ).data.unit;
 }
 
+// الإيصال لازم يكون صورة JPEG مشفرة base64 فقط (نفس اللي التطبيق بيرفعه)
+function okReceiptStr(r) {
+  return r is string
+    && r.size() <= 800000
+    && r.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$');
+}
+
 function validOptionalReceipt(data) {
   return !('receipt' in data)
     || data.receipt == ''
-    || (data.receipt is string && data.receipt.size() <= 800000);
+    || okReceiptStr(data.receipt);
 }
 
 function validPendingReceipt(data) {
-  return data.receipt is string
-    && data.receipt.size() > 0
-    && data.receipt.size() <= 800000;
+  return okReceiptStr(data.receipt);
 }
 
 function receiptWithinLimitIfChanged() {
@@ -81,12 +86,52 @@ function receiptWithinLimitIfChanged() {
     || validOptionalReceipt(request.resource.data);
 }
 
-function pollIsOpenWithChoice(pollId, choice) {
+function pollIsOpen(pollId) {
   let pollPath = /databases/$(d)/documents/polls/$(pollId);
+
   return exists(pollPath)
     && get(pollPath).data.open == true
+    && (
+      !('endsAt' in get(pollPath).data)
+      || (
+        get(pollPath).data.endsAt is timestamp
+        && request.time < get(pollPath).data.endsAt
+      )
+    );
+}
+
+function pollIsOpenWithChoice(pollId, choice) {
+  let pollPath = /databases/$(d)/documents/polls/$(pollId);
+return pollIsOpen(pollId)
     && get(pollPath).data.options is list
+    && choice is int
+    && choice >= 0
     && choice < get(pollPath).data.options.size();
+}
+
+function shortFeedbackNote(note) {
+  return note is string
+    && note.size() <= 200
+    && note.matches('^[^\\s]+(\\s+[^\\s]+){0,9}$');
+}
+
+function disagreeVoteAfter(pollId) {
+  let votePath =
+    /databases/$(d)/documents/votes/$(pollId + '_' + request.auth.uid);
+  let pollPath =
+    /databases/$(d)/documents/polls/$(pollId);
+
+  return existsAfter(votePath)
+    && getAfter(votePath).data.poll == pollId
+    && getAfter(votePath).data.uid == request.auth.uid
+    && pollIsOpenWithChoice(
+      pollId,
+      getAfter(votePath).data.choice
+    )
+    && get(pollPath).data.options[
+      getAfter(votePath).data.choice
+    ] in ['لا أوافق', 'لا اوافق', 'غير موافق'];
+
 }
 
     match /users/{uid} {
@@ -123,38 +168,129 @@ function pollIsOpenWithChoice(pollId, choice) {
     );
 }
 
-    match /announcements/{id} { allow read: if member(); allow write: if isAdmin(); }
-    match /polls/{id}         { allow read: if member(); allow write: if isAdmin(); }
+    match /announcements/{id} { allow read: if member(); allow write: if isSuperAdmin(); }
+    match /polls/{id} {
+  allow read: if member();
+  allow write: if isSuperAdmin();
+}
+
     match /settings/{id} {
-      // التطبيق يستخدم مستند الدفع فقط؛ لا تُفتح إعدادات غير معروفة للسكان.
-      allow read: if id == 'pay' && member();
-      allow create, update: if id == 'pay'
-        && isAdmin()
-        && request.resource.data.keys().hasOnly(['text'])
-        && request.resource.data.text is string
-        && request.resource.data.text.size() <= 5000;
-      allow delete: if id == 'pay' && isAdmin();
-    }
-    match /projects/{id} {
+  // إعدادات الدفع وملخص الصندوق متاحان للأعضاء المسجلين فقط.
+  allow read: if (id == 'pay' || id == 'cashSummary')
+    && member();
+
+  // إعدادات الدفع: مدير أو سوبر أدمن.
+  allow create, update: if id == 'pay'
+    && isAdmin()
+    && request.resource.data.keys().hasOnly(['text'])
+    && request.resource.data.text is string
+    && request.resource.data.text.size() <= 5000;
+
+  // ملخص الصندوق: السوبر أدمن فقط، وبالحقول التي يستخدمها التطبيق.
+  allow create, update: if id == 'cashSummary'
+    && isSuperAdmin()
+    && request.resource.data.keys().hasOnly([
+      'approvedExpenses',
+      'unitCount',
+      'updatedAt'
+    ])
+    && request.resource.data.approvedExpenses is number
+    && request.resource.data.approvedExpenses >= 0
+    && request.resource.data.unitCount == 96
+    && request.resource.data.updatedAt is int;
+
+  // لا يُحذف إعداد الدفع أو ملخص الصندوق من التطبيق.
+  allow delete: if id == 'pay' && isAdmin();
+}
+match /projects/{id} {
   allow read: if member();
   allow create, update, delete: if isSuperAdmin();
 }
     match /votes/{vid} {
-      // القراءة العامة مقصودة: الواجهة تعرض النتائج لكل السكان حسب قرار مالك التطبيق.
-      allow read: if member();
-      allow create: if member()
-        && request.resource.data.keys().hasAll(['poll', 'uid', 'unit', 'choice'])
-        && request.resource.data.keys().hasOnly(['poll', 'uid', 'unit', 'choice'])
-        && request.resource.data.poll is string
-        && request.resource.data.poll.size() > 0
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.unit == myUnit()
-        && request.resource.data.choice is int
-        && request.resource.data.choice >= 0
-        && pollIsOpenWithChoice(request.resource.data.poll, request.resource.data.choice)
-        && vid == request.resource.data.poll + '_' + request.auth.uid;
-      allow delete: if isAdmin();
-    }
+  // القراءة العامة مقصودة لعرض نتائج التصويت للسكان.
+  allow read: if member();
+
+  // إنشاء صوت جديد لصاحبه فقط، ما دام التصويت مفتوحًا.
+  allow create: if member()
+    && request.resource.data.keys().hasAll([
+      'poll', 'uid', 'unit', 'choice'
+    ])
+    && request.resource.data.keys().hasOnly([
+      'poll', 'uid', 'unit', 'choice'
+    ])
+    && request.resource.data.poll is string
+    && request.resource.data.poll.size() > 0
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.unit == myUnit()
+    && request.resource.data.choice is int
+    && request.resource.data.choice >= 0
+    && pollIsOpenWithChoice(
+      request.resource.data.poll,
+      request.resource.data.choice
+    )
+    && vid == request.resource.data.poll + '_' + request.auth.uid;
+
+  // تعديل صاحب الصوت لاختياره فقط، قبل إغلاق التصويت.
+  allow update: if member()
+    && resource.data.uid == request.auth.uid
+    && resource.data.poll is string
+    && vid == resource.data.poll + '_' + request.auth.uid
+    && request.resource.data.diff(resource.data)
+      .affectedKeys().hasOnly(['choice'])
+    && request.resource.data.choice is int
+    && request.resource.data.choice >= 0
+    && pollIsOpenWithChoice(
+      resource.data.poll,
+      request.resource.data.choice
+    );
+
+  allow delete: if isAdmin();
+}
+
+match /pollFeedback/{fid} {
+  // السوبر أدمن يرى كل الملاحظات، والساكن يرى ملاحظته وحدها.
+  allow read: if isSuperAdmin()
+    || (
+      signed()
+      && resource.data.uid == request.auth.uid
+    );
+
+  // إنشاء ملاحظة لصاحب الصوت فقط، عند اختيار «لا أوافق».
+  allow create: if member()
+    && request.resource.data.keys().hasAll([
+      'poll', 'uid', 'unit', 'note'
+    ])
+    && request.resource.data.keys().hasOnly([
+      'poll', 'uid', 'unit', 'note'
+    ])
+    && request.resource.data.poll is string
+    && request.resource.data.poll.size() > 0
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.unit == myUnit()
+    && shortFeedbackNote(request.resource.data.note)
+    && fid == request.resource.data.poll + '_' + request.auth.uid
+    && disagreeVoteAfter(request.resource.data.poll);
+
+  // تعديل الملاحظة لصاحبها فقط، مع بقاء التصويت على «لا أوافق».
+  allow update: if signed()
+    && resource.data.uid == request.auth.uid
+    && resource.data.unit == myUnit()
+    && fid == resource.data.poll + '_' + request.auth.uid
+    && request.resource.data.poll == resource.data.poll
+    && request.resource.data.uid == resource.data.uid
+    && request.resource.data.unit == resource.data.unit
+    && request.resource.data.diff(resource.data)
+      .affectedKeys().hasOnly(['note'])
+    && shortFeedbackNote(request.resource.data.note)
+    && disagreeVoteAfter(resource.data.poll);
+
+  // يسمح للساكن بحذف ملاحظته، مثلًا عند تغيير اختياره إلى «موافق».
+  allow delete: if signed()
+    && resource.data.uid == request.auth.uid
+    && fid == resource.data.poll + '_' + request.auth.uid
+    && pollIsOpen(resource.data.poll);
+}
+
     match /dues/{id} {
   // المدير والسوبر يوزر يستطيعان رؤية كل الرسوم.
   // الساكن يرى رسوم وحدته فقط.
@@ -168,8 +304,7 @@ function pollIsOpenWithChoice(pollId, choice) {
 
   // إضافة رسوم شهرية جديدة للسكان تكون للسوبر يوزر فقط.
   allow create: if isSuperAdmin();
-
-  // حذف رسوم فردية أو دفعة رسوم يكون للسوبر يوزر فقط.
+// حذف رسوم فردية أو دفعة رسوم يكون للسوبر يوزر فقط.
   allow delete: if isSuperAdmin()
   &&
   resource.data.status == 'unpaid'
@@ -228,6 +363,8 @@ function pollIsOpenWithChoice(pollId, choice) {
   allow update: if member()
     &&
     resource.data.unit == myUnit()
+    // جديد: مسموح فقط لو الرسم غير مدفوع (بعد الرفض يرجع unpaid ويقدر يرفع تاني)
+    && resource.data.status == 'unpaid'
     &&
     request.resource.data.diff(resource.data)
       .affectedKeys()
@@ -238,7 +375,11 @@ function pollIsOpenWithChoice(pollId, choice) {
       ])
     &&
     request.resource.data.status == 'pending'
-    && validPendingReceipt(request.resource.data);
+    && validPendingReceipt(request.resource.data)
+    && (
+      !('note' in request.resource.data)
+      || (request.resource.data.note is string && request.resource.data.note.size() <= 500)
+    );
 }
 
 
@@ -265,14 +406,28 @@ function pollIsOpenWithChoice(pollId, choice) {
       ])
       && request.resource.data.pid is string
       && request.resource.data.pid.size() > 0
-      && request.resource.data.pname is string
+&& request.resource.data.pname is string
       && request.resource.data.pname.size() > 0
       && request.resource.data.pname.size() <= 200
       && request.resource.data.unit == myUnit()
       && request.resource.data.kind in ['base', 'extra']
       && request.resource.data.items is list
+      && request.resource.data.items.size() <= 50
       && request.resource.data.total is number
       && request.resource.data.total >= 0
+      // جديد: الطلب الأساسي لازم قيمته = التكلفة الأساسية للمشروع، والإضافي يبدأ بصفر
+      && (
+        (
+          request.resource.data.kind == 'base'
+          && exists(/databases/$(d)/documents/projects/$(request.resource.data.pid))
+          && request.resource.data.total == get(/databases/$(d)/documents/projects/$(request.resource.data.pid)).data.base
+        )
+        ||
+        (
+          request.resource.data.kind == 'extra'
+          && request.resource.data.total == 0
+        )
+      )
       && request.resource.data.status == 'draft'
       && request.resource.data.ts is int
       && validOptionalReceipt(request.resource.data)
@@ -356,14 +511,24 @@ function pollIsOpenWithChoice(pollId, choice) {
     request.resource.data.diff(resource.data)
       .affectedKeys()
       .hasOnly([
-        'items',
+
+'items',
         'total',
         'status',
         'receipt'
       ])
     && request.resource.data.items is list
+    && request.resource.data.items.size() <= 50
     && request.resource.data.total is number
     && request.resource.data.total >= 0
+    // جديد: الطلب الأساسي لا يقل إجماليه عن التكلفة الأساسية للمشروع (الإضافات تزيده فقط)
+    && (
+      resource.data.kind != 'base'
+      || (
+        exists(/databases/$(d)/documents/projects/$(resource.data.pid))
+        && request.resource.data.total >= get(/databases/$(d)/documents/projects/$(resource.data.pid)).data.base
+      )
+    )
     && validOptionalReceipt(request.resource.data)
     &&
     (
@@ -390,14 +555,34 @@ match /expenses/{id} {
     request.resource.data.createdBy == request.auth.uid
     &&
     request.resource.data.status == 'pending'
+    // جديد: الحقول المسموحة فقط (نفس اللي التطبيق بيكتبها)
+    &&
+    request.resource.data.keys().hasOnly([
+      'title', 'amount', 'description', 'spentAt', 'status',
+      'createdBy', 'createdAt', 'receipt'
+    ])
     &&
     request.resource.data.amount is number
     &&
     request.resource.data.amount > 0
     &&
+    request.resource.data.amount <= 10000000
+    &&
     request.resource.data.title is string
     &&
     request.resource.data.title.size() > 0
+    &&
+    request.resource.data.title.size() <= 200
+    &&
+    (
+      !('description' in request.resource.data)
+      || (request.resource.data.description is string && request.resource.data.description.size() <= 2000)
+    )
+    &&
+    (
+      !('spentAt' in request.resource.data)
+      || (request.resource.data.spentAt is string && request.resource.data.spentAt.size() <= 40)
+    )
     && validOptionalReceipt(request.resource.data);
 
   allow update: if isSuperAdmin()
