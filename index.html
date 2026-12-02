@@ -320,6 +320,8 @@ function vDuesA(){
 window.M=M;Object.defineProperty(window,'M',{get:()=>M,set:v=>{M=v}});window.draw=draw;
 window.clearDuesFilters=()=>{M=month0();window.duesFilter='all';window.duesUnitFilter='all';draw()};
 window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value}));
+// طريقة التأكيد للتقارير: فارغة للرسوم القديمة أو غير المدفوعة
+const confirmLabel=x=>x.status==='paid'&&x.confirmMethod?(x.confirmMethod==='cash'?'نقدي':'إيصال'):'';
 window.setD=(id,s)=>wr(()=>{
   if(s!=='paid')return updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:''});
   const d0=S.dues.find(x=>x.id===id)||{},now=Date.now();
@@ -328,7 +330,7 @@ window.setD=(id,s)=>wr(()=>{
 });
 window.confirmCashDue=id=>{
   if(superadmin){
-    return alert('السوبر يوزر لا يملك صلاحية تأكيد التحصيل النقدي');
+    return alert('السوبر يوزر لا يملك صلاحية تأكيد الدفع');
   }
 
   const d=S.dues.find(x=>x.id===id);
@@ -1530,7 +1532,7 @@ window.setD=(id,s)=>{
   const ph=waNum(u&&u.contactPhone);
   if(!ph)return alert('تم تأكيد الدفع. لا يوجد رقم تواصل لهذه الوحدة، أضفه من تبويب السكان.');
   if(!confirm('تم تأكيد الدفع. هل تريد فتح واتساب لإرسال رسالة التأكيد؟'))return;
-  const msg='السيد/ '+((u&&u.name)||'الساكن')+' — '+ulabel(d.unit)+'\nتم استلام ومراجعة إيصال التحويل الخاص برسوم شهر '+d.month+' بمبلغ '+d.amount+' جنيه، وتم تأكيد السداد ✅\nشكرًا لكم.\nإدارة برج 26 — أبراج الصفوة';
+  const msg='السيد/ '+((u&&u.name)||'الساكن')+' — '+ulabel(d.unit)+(d.receipt?'\nتم استلام ومراجعة إيصال التحويل الخاص برسوم شهر '+d.month+' بمبلغ '+d.amount+' جنيه، وتم تأكيد السداد ✅':'\nتم استلام المبلغ نقدًا الخاص برسوم شهر '+d.month+' بمبلغ '+d.amount+' جنيه، وتم تأكيد السداد ✅')+'\nشكرًا لكم.\nإدارة برج 26 — أبراج الصفوة';
   window.open('https://wa.me/'+ph+'?text='+encodeURIComponent(msg),'_blank');
 };
  /* ===== تبويب التقارير + التصدير ===== */
@@ -1543,8 +1545,8 @@ function repData(){
     const l=D.filter(x=>x.month===rp.m),sm=f=>l.filter(f).reduce((s,x)=>s+num(x),0),tot=sm(()=>true),pd=sm(x=>x.status==='paid');
     return{title:'تقرير التحصيل الشهري — '+rp.m,
       sum:[['إجمالي المطلوب',tot],['المحصّل',pd],['قيد المراجعة',sm(x=>x.status==='pending')],['غير مدفوع',sm(x=>x.status==='unpaid')],['نسبة التحصيل',(tot?Math.round(pd*100/tot):0)+'%']],
-      head:['الوحدة','الساكن','المبلغ','الحالة','تاريخ السداد'],
-      rows:[...l].sort((a,b)=>a.unit.localeCompare(b.unit,'en',{numeric:true})).map(x=>[ulabel(x.unit),unitName(x.unit),x.amount,stL(x.status),dateValue(x.paidAt)])};
+      head:['الوحدة','الساكن','المبلغ','الحالة','تاريخ السداد','طريقة التأكيد'],
+      rows:[...l].sort((a,b)=>a.unit.localeCompare(b.unit,'en',{numeric:true})).map(x=>[ulabel(x.unit),unitName(x.unit),x.amount,stL(x.status),dateValue(x.paidAt),confirmLabel(x)])};
   }
   if(rp.v==='arr'){
     const g={};
@@ -1559,8 +1561,8 @@ function repData(){
   const sm=f=>l.filter(f).reduce((s,x)=>s+num(x),0);
   return{title:'كشف حساب '+ulabel(rp.u)+(unitName(rp.u)?' — '+unitName(rp.u):'')+' — '+(rp.y==='all'?'كل الأشهر':rp.y),
     sum:[['إجمالي المطلوب',sm(()=>true)],['المدفوع',sm(x=>x.status==='paid')],['المتبقي',sm(x=>x.status!=='paid')]],
-    head:['الشهر','المبلغ','الحالة','تاريخ السداد','البيان'],
-    rows:l.map(x=>[x.month,x.amount,stL(x.status),dateValue(x.paidAt),x.desc||''])};
+    head:['الشهر','المبلغ','الحالة','تاريخ السداد','البيان','طريقة التأكيد'],
+    rows:l.map(x=>[x.month,x.amount,stL(x.status),dateValue(x.paidAt),x.desc||'',confirmLabel(x)])};
 }
 function repRender(){
   const v=document.getElementById('v');if(!v)return;
@@ -2135,7 +2137,7 @@ window.pjRc=id=>{
 
 window.confirmCashProject=id=>{
   if(superadmin){
-    return alert('السوبر يوزر لا يملك صلاحية تأكيد التحصيل النقدي');
+    return alert('السوبر يوزر لا يملك صلاحية تأكيد الدفع');
   }
 
   const o=S.po.find(x=>x.id===id);
