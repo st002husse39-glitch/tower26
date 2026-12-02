@@ -75,6 +75,15 @@ const RS={new:'جديد',prog:'قيد التنفيذ',done:'تم'};
 let me=null,admin=false,superadmin=false,tab='ann',M=month0(),duesAddMonth=month0(),S={ann:[],dues:[],req:[],polls:[],votes:[],pollFeedback:[],myPollFeedback:[],users:[],expenses:[],set:{},cashSummary:{approvedExpenses:0}},unsubs=[],seen=+(localStorage.getItem('seen')||0),ready={};
 const err=e=>alert('تعذر تنفيذ العملية: '+(e.code||e.message));
 const wr=async f=>{try{await f()}catch(e){err(e)}};
+// يصغّر صورة الإيصال: أطول ضلع maxDim، ويخفض الجودة تدريجيًا حتى يصبح الحجم أقل من targetChars (أو يصل لحد أدنى للجودة)
+function shrinkImage(im,maxDim,startQ,targetChars){
+  const k=Math.min(1,maxDim/Math.max(im.width,im.height)),c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+  let q=startQ,r=c.toDataURL('image/jpeg',q);
+  while(r.length>targetChars&&q>0.36){q=Math.round((q-0.08)*100)/100;r=c.toDataURL('image/jpeg',q)}
+  return r;
+}
 
 function notify(t,b){try{if(Notification.permission==='granted')new Notification(t,{body:b})}catch(e){}}
 let feedUnsubs=[],loadedFeeds=new Set();
@@ -239,8 +248,8 @@ function vDues(){
 let pid=null;
 window.pick=id=>{pid=id;const f=$('#f');f.value='';f.onchange=()=>f.files[0]&&upload(f.files[0]);f.click()};
 function upload(file){
-  const im=new Image();im.onload=()=>{const k=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);
-    const r=c.toDataURL('image/jpeg',.6);if(r.length>800000)return alert('الصورة كبيرة، جرّب صورة أخرى');
+  const im=new Image();im.onload=()=>{
+    const r=shrinkImage(im,900,.6,120000);if(r.length>800000)return alert('الصورة كبيرة، جرّب صورة أخرى');
     wr(()=>updateDoc(doc(db,'dues',pid),{status:'pending',receipt:r,note:''})).then(()=>alert('تم رفع الإيصال وسيُراجع قريبًا'))};
   im.src=URL.createObjectURL(file);
 }
@@ -295,6 +304,7 @@ function vDuesA(){
       ${rows.map(x=>`
         <div class="due-item">
           <div class="due-item-head"><div><b>${esc(ulabel(x.unit))}</b><div class="mu">${esc(x.month)} · ${x.desc?esc(x.desc):'بدون توصيف'}</div></div><div class="due-amount">${esc(x.amount)} جنيه</div><b class="${ST[x.status][1]}">${ST[x.status][0]}</b></div>
+          ${x.status==='paid'&&x.confirmedAt?`<div class="mu">تم التأكيد بواسطة ${esc(x.confirmedByName||'—')} · ${new Date(x.confirmedAt).toLocaleString('ar-EG')} · ${x.confirmMethod==='cash'?'تحصيل نقدي':'بعد مراجعة إيصال'}</div>`:''}
           <div class="due-actions">
             ${x.receipt?`<button class="s" onclick="rc('${x.id}')">عرض الإيصال</button>`:''}
             ${!superadmin&&x.status!=='paid'?`<button class="s" onclick="confirmCashDue('${x.id}')">✓ تأكيد الدفع</button>`:''}
@@ -310,7 +320,12 @@ function vDuesA(){
 window.M=M;Object.defineProperty(window,'M',{get:()=>M,set:v=>{M=v}});window.draw=draw;
 window.clearDuesFilters=()=>{M=month0();window.duesFilter='all';window.duesUnitFilter='all';draw()};
 window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value}));
-window.setD=(id,s)=>wr(()=>updateDoc(doc(db,'dues',id),s==='paid'?{status:s,paidAt:Date.now()}:{status:s,receipt:'',note:''}));
+window.setD=(id,s)=>wr(()=>{
+  if(s!=='paid')return updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:''});
+  const d0=S.dues.find(x=>x.id===id)||{},now=Date.now();
+  // سجل التأكيد: من أكّد، ومتى، وبأي طريقة (نقدًا أو بعد مراجعة إيصال)
+  return updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash'});
+});
 window.confirmCashDue=id=>{
   if(superadmin){
     return alert('السوبر يوزر لا يملك صلاحية تأكيد التحصيل النقدي');
@@ -809,11 +824,7 @@ function vMe(){
       const im=new Image();
       im.onerror=()=>reject(new Error('ملف الإيصال غير صالح'));
       im.onload=()=>{
-        const k=Math.min(1,1000/Math.max(im.width,im.height));
-        const c=document.createElement('canvas');
-        c.width=im.width*k;c.height=im.height*k;
-        c.getContext('2d').drawImage(im,0,0,c.width,c.height);
-        const r=c.toDataURL('image/jpeg',.65);
+        const r=shrinkImage(im,1000,.65,150000);
         if(r.length>800000)return reject(new Error('الصورة كبيرة، جرّب صورة أخرى'));
         resolve(r);
       };
@@ -2469,9 +2480,7 @@ window.pjPick=id=>{
 function pjUp(id,file){
   const im=new Image();
   im.onload=()=>{
-    const k=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement('canvas');
-    c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);
-    const r=c.toDataURL('image/jpeg',.6);
+    const r=shrinkImage(im,900,.6,120000);
     if(r.length>800000)return alert('الصورة كبيرة، جرّب صورة أخرى');
     const b=pjBuild(id);
     (async()=>{
@@ -2498,4 +2507,4 @@ function pjUp(id,file){
 pjW();pjSync();
 </script>
 </body>
-</html>
+ </html>
