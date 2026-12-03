@@ -63,7 +63,7 @@ table.rt td[data-label]::before,table.pjt td[data-label]::before{content:attr(da
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword,updatePassword,EmailAuthProvider,reauthenticateWithCredential} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,orderBy,limit,startAfter,arrayUnion,increment,Timestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,orderBy,limit,startAfter,arrayUnion,increment,Timestamp,initializeFirestore,persistentLocalCache,persistentMultipleTabManager,terminate,clearIndexedDbPersistence} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {getMessaging,getToken} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
 const CFG={apiKey:"AIzaSyAR1WLDgsyxZmClQhXwWzyhk-YJDQvCV3Q",authDomain:"safwa-towers-b26.firebaseapp.com",projectId:"safwa-towers-b26",storageBucket:"safwa-towers-b26.firebasestorage.app",messagingSenderId:"39177856586",appId:"1:39177856586:web:40a41d72bc0947caa128b3"};
@@ -71,7 +71,9 @@ const VAPID_KEY="";
 const ADMIN_EMAIL="admin@burg26.local";
 const DOMAIN="@burg26.local";
 
-const app0=initializeApp(CFG),auth=getAuth(app0),db=getFirestore(app0);
+const app0=initializeApp(CFG),auth=getAuth(app0);
+let db;
+try{db=initializeFirestore(app0,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}catch(e){console.warn('offline cache unavailable',e&&e.code);db=getFirestore(app0)}
 const $=s=>document.querySelector(s),root=$('#app');
 const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const money=n=>Number(n||0).toLocaleString('ar-EG');
@@ -87,7 +89,7 @@ const ulabel=id=>(UNITS.find(u=>u.id===id)||{label:id||'—'}).label;
 const ST={unpaid:['غير مدفوع','bad'],pending:['قيد المراجعة','wn'],paid:['مدفوع','ok']};
 const RS={new:'جديد',prog:'قيد التنفيذ',done:'تم'};
 let restoring=false;
-let me=null,admin=false,superadmin=false,tab='ann',M=month0(),duesAddMonth=month0(),S={ann:[],dues:[],req:[],polls:[],votes:[],pollFeedback:[],myPollFeedback:[],users:[],expenses:[],set:{},cashSummary:{approvedExpenses:0}},unsubs=[],seen=+(localStorage.getItem('seen')||0),ready={};
+let me=null,admin=false,superadmin=false,tab='ann',M=month0(),duesAddMonth=month0(),S={ann:[],dues:[],req:[],polls:[],votes:[],legacyVotes:[],duesPending:[],pollFeedback:[],myPollFeedback:[],users:[],expenses:[],set:{},cashSummary:{approvedExpenses:0}},unsubs=[],seen=+(localStorage.getItem('seen')||0),ready={};
 const err=e=>alert('تعذر تنفيذ العملية: '+(e.code||e.message));
 const wr=async f=>{try{await f()}catch(e){err(e)}};
 // يصغّر صورة الإيصال: أطول ضلع maxDim، ويخفض الجودة تدريجيًا حتى يصبح الحجم أقل من targetChars (أو يصل لحد أدنى للجودة)
@@ -101,7 +103,7 @@ function shrinkImage(im,maxDim,startQ,targetChars){
 }
 
 function notify(t,b){try{if(Notification.permission==='granted')new Notification(t,{body:b})}catch(e){}}
-let feedUnsubs=[],loadedFeeds=new Set();
+let feedUnsubs=[],loadedFeeds=new Set(),duesAll=false,duesStops={},lvStops={};
 let receiptCleanupMonthInFlight='';
 function monthsBefore(ts,months){
   const d=new Date(ts),day=d.getDate();
@@ -145,7 +147,7 @@ async function cleanupOldReceipts(uid,profile){
 let auditState={items:[],cursor:null,loading:false,done:false,loaded:false};
 function clearDataFeeds(){
   feedUnsubs.forEach(f=>f());feedUnsubs=[];loadedFeeds.clear();ready={};auditState={items:[],cursor:null,loading:false,done:false,loaded:false};
-  S.ann=[];S.dues=[];S.req=[];S.polls=[];S.votes=[];S.pollFeedback=[];S.myPollFeedback=[];S.users=[];S.expenses=[];S.set={};S.cashSummary={approvedExpenses:0};delete S.cashSummaryError;
+  S.ann=[];S.dues=[];S.req=[];S.polls=[];S.votes=[];S.legacyVotes=[];S.duesPending=[];duesAll=false;duesStops={};lvStops={};S.pollFeedback=[];S.myPollFeedback=[];S.users=[];S.expenses=[];S.set={};S.cashSummary={approvedExpenses:0};delete S.cashSummaryError;
 }
 function sub(key,q,onNew){
   if(loadedFeeds.has(key))return;
@@ -156,6 +158,29 @@ function sub(key,q,onNew){
     ready[key]=1;draw();
   },e=>{loadedFeeds.delete(key);console.warn(key,e.code)});
   feedUnsubs.push(stop);
+}
+function subDues(scope){
+  const key='dues:'+scope;
+  if(loadedFeeds.has(key))return;
+  Object.keys(duesStops).forEach(k=>{duesStops[k]();delete duesStops[k];loadedFeeds.delete(k)});
+  loadedFeeds.add(key);ready.dues=0;S.dues=[];
+  const q=scope==='all'?collection(db,'dues'):query(collection(db,'dues'),where('month','==',scope));
+  const stop=onSnapshot(q,s=>{S.dues=s.docs.map(d=>({id:d.id,...d.data()}));ready.dues=1;draw()},e=>{loadedFeeds.delete(key);delete duesStops[key];console.warn('dues',e.code)});
+  duesStops[key]=stop;feedUnsubs.push(stop);
+}
+async function duesOfMonth(m){
+  if(loadedFeeds.has('dues:all')||loadedFeeds.has('dues:'+m))return S.dues.filter(x=>x.month===m);
+  const snap=await getDocs(query(collection(db,'dues'),where('month','==',m)));
+  return snap.docs.map(d=>({id:d.id,...d.data()}));
+}
+function subLegacyVotes(pollId){
+  const key='lv:'+pollId;
+  if(loadedFeeds.has(key))return;
+  loadedFeeds.add(key);
+  const stop=onSnapshot(query(collection(db,'votes'),where('poll','==',pollId)),s=>{
+    S.legacyVotes=S.legacyVotes.filter(v=>v.poll!==pollId).concat(s.docs.map(d=>({id:d.id,...d.data()})));draw();
+  },e=>{loadedFeeds.delete(key);delete lvStops[pollId];console.warn(key,e.code)});
+  lvStops[pollId]=stop;feedUnsubs.push(stop);
 }
 function watchDoc(key,ref){
   if(loadedFeeds.has(key))return;
@@ -176,7 +201,8 @@ function startData(){
     watchDoc('set',doc(db,'settings','pay'));
     if(!admin)watchDoc('cashSummary',doc(db,'settings','cashSummary'));
     if(admin){
-      sub('dues',c('dues'),x=>{if(x.doc.data().status==='pending'&&x.type!=='removed')notify('🧾 إيصال جديد',ulabel(x.doc.data().unit))});
+      subDues(duesAll||loadedFeeds.has('dues:all')?'all':M);
+      sub('duesPending',query(c('dues'),where('status','==','pending')),x=>{if(x.type!=='removed')notify('🧾 إيصال جديد',ulabel(x.doc.data().unit))});
       sub('users',c('users'));
     }else{
       sub('dues',query(c('dues'),where('unit','==',me.unit)),x=>{if(x.type==='modified'){const d=x.doc.data();notify('رسوم '+d.month,ST[d.status][0])}});
@@ -186,17 +212,18 @@ function startData(){
     if(admin)sub('req',c('requests'),x=>{if(x.type==='added')notify('🔧 طلب صيانة',x.doc.data().title)});
     else sub('req',query(c('requests'),where('uid','==',auth.currentUser.uid)),x=>{if(x.type==='modified')notify('🔧 تحديث الطلب',x.doc.data().title+': '+RS[x.doc.data().status])});
   }else if(tab==='vote'){
-    sub('polls',c('polls'));sub('votes',c('votes'));
+    sub('polls',c('polls'));sub('votes',query(c('votes'),where('uid','==',auth.currentUser.uid)));
+    S.polls.forEach(p=>{if(p.counts&&typeof p.counts==='object'){if(lvStops[p.id]){lvStops[p.id]();delete lvStops[p.id];loadedFeeds.delete('lv:'+p.id);S.legacyVotes=S.legacyVotes.filter(v=>v.poll!==p.id)}}else subLegacyVotes(p.id)});
     if(superadmin)sub('pollFeedback',c('pollFeedback'));
     else sub('myPollFeedback',query(c('pollFeedback'),where('uid','==',auth.currentUser.uid)));
   }else if(tab==='exp'&&admin){
     sub('expenses',superadmin?c('expenses'):query(c('expenses'),where('createdBy','==',auth.currentUser.uid)));
   }else if(tab==='cash'&&superadmin){
-    sub('dues',c('dues'));sub('expenses',c('expenses'));
+    subDues('all');sub('expenses',c('expenses'));
   }else if(tab==='res'&&admin){
     sub('users',c('users'));
   }else if(tab==='rep'&&admin){
-    sub('dues',c('dues'));sub('users',c('users'));
+    subDues('all');sub('users',c('users'));
   }else if(tab==='pj'){
     if(admin)sub('users',c('users'));
     syncPjSubscription();
@@ -225,7 +252,7 @@ admin=superadmin;
 });
 function loginView(){root.innerHTML=`<h1>🏢 برج 26 — أبراج الصفوة</h1><div class="card"><input id="u" placeholder="اسم المستخدم" autocapitalize="none" autocomplete="username"><input id="p" type="password" placeholder="كلمة المرور" autocomplete="current-password"><button onclick="login()">دخول</button><div id="e" class="bad"></div></div>`}
 window.login=async()=>{try{await signInWithEmailAndPassword(auth,$('#u').value.trim().toLowerCase()+DOMAIN,$('#p').value)}catch(e){$('#e').textContent='بيانات الدخول غير صحيحة'}};
-window.out=()=>signOut(auth);
+window.out=async()=>{try{await signOut(auth)}catch(e){}try{await terminate(db);await clearIndexedDbPersistence(db)}catch(e){console.warn('cache clear',e&&e.code)}location.reload()};
 
 function draw(){
   if(!me)return;
@@ -543,13 +570,15 @@ window.setVoteDraft=(id,key,value)=>{voteDrafts[id]=voteDrafts[id]||{};voteDraft
 function vVote(){
   const p=[...S.polls].sort((a,b)=>b.ts-a.ts),u=auth.currentUser.uid;
   $('#v').innerHTML=(superadmin?`<div class="card"><b>إنشاء تصويت</b><input id="q" placeholder="موضوع التصويت"><input id="o" placeholder="الخيارات مفصولة بفاصلة: موافق، غير موافق"><label class="mu" for="pollEndNew">موعد إغلاق التصويت</label><input id="pollEndNew" type="datetime-local"><button onclick="addPoll()">إنشاء التصويت</button></div>`:'')+(p.map(x=>{
-    const vs=S.votes.filter(v=>v.poll===x.id),mine=vs.find(v=>v.uid===u),active=pollIsActive(x);
+    const hasC=!!(x.counts&&typeof x.counts==='object'),lv=hasC?[]:S.legacyVotes.filter(v=>v.poll===x.id);
+    const cnt=i=>hasC?(Number(x.counts[String(i)])||0):lv.filter(v=>v.choice===i).length;
+    const tot=x.options.reduce((a,_,i)=>a+cnt(i),0),mine=S.votes.find(v=>v.poll===x.id&&v.uid===u),active=pollIsActive(x);
     const myNote=S.myPollFeedback.find(f=>f.poll===x.id),draft=voteDrafts[x.id]||{};
     const selected=draft.choice!==undefined?draft.choice:(mine?String(mine.choice):'');
     const note=draft.note!==undefined?draft.note:(myNote?.note||'');
     const showNote=pollDisagreeIndex(x)>=0&&String(selected)===String(pollDisagreeIndex(x));
     const notes=superadmin?S.pollFeedback.filter(f=>f.poll===x.id&&String(f.note||'').trim()):[];
-    return `<div class="card"><div class="row"><b>${esc(x.q)}</b>${superadmin?`<span><button class="s" onclick="togP('${x.id}')">${x.open?'إغلاق يدوي':'إعادة فتح'}</button><button class="d" onclick="del('polls','${x.id}')">✕</button></span>`:''}</div><div class="mu">موعد الإغلاق: ${esc(pollEndLabel(x))}${x.open&&pollEndMs(x)!==null&&Date.now()>=pollEndMs(x)?' · انتهى الوقت':''}</div>${x.options.map((o,i)=>{const n=vs.filter(v=>v.choice===i).length,pc=vs.length?Math.round(n*100/vs.length):0;return `<div style="margin:8px 0"><div class="row"><span>${esc(o)} ${mine&&mine.choice===i?'✓':''}</span><span class="mu">${n} (${pc}%)</span></div><div class="bar"><i style="width:${pc}%"></i></div></div>`}).join('')}${!superadmin&&active?`<div class="card"><label class="mu" for="voteChoice-${x.id}">${mine?'يمكنك تعديل اختيارك حتى إغلاق التصويت':'اختر تصويتك'}</label><select id="voteChoice-${x.id}" onchange="setVoteDraft('${x.id}','choice',this.value)"><option value="">اختر أحد الخيارات</option>${x.options.map((o,i)=>`<option value="${i}" ${String(selected)===String(i)?'selected':''}>${esc(o)}</option>`).join('')}</select>${showNote?`<label class="mu" for="voteNote-${x.id}">ملاحظة الاعتراض (اختياري، حتى 10 كلمات)</label><textarea id="voteNote-${x.id}" rows="2" maxlength="200" placeholder="اكتب سبب اعتراضك باختصار" oninput="setVoteDraft('${x.id}','note',this.value);updatePollNoteCount('${x.id}')">${esc(note)}</textarea><div id="voteNoteCount-${x.id}" class="mu">${pollWordCount(note)} / 10 كلمات</div>`:''}<button class="s" onclick="vote('${x.id}')">${mine?'حفظ التعديل':'إرسال التصويت'}</button></div>`:''}<div class="mu">${active?'مفتوح للتصويت':x.open?'انتهى الموعد':'مغلق يدويًا'} · ${vs.length} صوت${mine?' · تم تسجيل تصويتك':''}</div>${superadmin?`<div class="card"><label class="mu" for="pollEnd-${x.id}">تعديل موعد الإغلاق</label><input id="pollEnd-${x.id}" type="datetime-local" value="${pollEndInput(x)}"><button class="s" onclick="savePollEnd('${x.id}')">حفظ موعد الإغلاق</button><b>ملاحظات السكان (${notes.length})</b>${notes.map(f=>`<div class="card"><b>${esc(ulabel(f.unit))}</b><div>${esc(f.note)}</div></div>`).join('')||'<div class="mu">لا توجد ملاحظات مسجلة</div>'}</div>`:''}</div>`}).join('')||'<div class="mu">لا توجد تصويتات</div>');
+    return `<div class="card"><div class="row"><b>${esc(x.q)}</b>${superadmin?`<span><button class="s" onclick="recountPoll('${x.id}')">${hasC?'إعادة حساب العدادات':'تفعيل العدادات'}</button><button class="s" onclick="togP('${x.id}')">${x.open?'إغلاق يدوي':'إعادة فتح'}</button><button class="d" onclick="del('polls','${x.id}')">✕</button></span>`:''}</div><div class="mu">موعد الإغلاق: ${esc(pollEndLabel(x))}${x.open&&pollEndMs(x)!==null&&Date.now()>=pollEndMs(x)?' · انتهى الوقت':''}</div>${x.options.map((o,i)=>{const n=cnt(i),pc=tot?Math.round(n*100/tot):0;return `<div style="margin:8px 0"><div class="row"><span>${esc(o)} ${mine&&mine.choice===i?'✓':''}</span><span class="mu">${n} (${pc}%)</span></div><div class="bar"><i style="width:${pc}%"></i></div></div>`}).join('')}${!superadmin&&active?`<div class="card"><label class="mu" for="voteChoice-${x.id}">${mine?'يمكنك تعديل اختيارك حتى إغلاق التصويت':'اختر تصويتك'}</label><select id="voteChoice-${x.id}" onchange="setVoteDraft('${x.id}','choice',this.value)"><option value="">اختر أحد الخيارات</option>${x.options.map((o,i)=>`<option value="${i}" ${String(selected)===String(i)?'selected':''}>${esc(o)}</option>`).join('')}</select>${showNote?`<label class="mu" for="voteNote-${x.id}">ملاحظة الاعتراض (اختياري، حتى 10 كلمات)</label><textarea id="voteNote-${x.id}" rows="2" maxlength="200" placeholder="اكتب سبب اعتراضك باختصار" oninput="setVoteDraft('${x.id}','note',this.value);updatePollNoteCount('${x.id}')">${esc(note)}</textarea><div id="voteNoteCount-${x.id}" class="mu">${pollWordCount(note)} / 10 كلمات</div>`:''}<button class="s" onclick="vote('${x.id}')">${mine?'حفظ التعديل':'إرسال التصويت'}</button></div>`:''}<div class="mu">${active?'مفتوح للتصويت':x.open?'انتهى الموعد':'مغلق يدويًا'} · ${tot} صوت${mine?' · تم تسجيل تصويتك':''}</div>${superadmin?`<div class="card"><label class="mu" for="pollEnd-${x.id}">تعديل موعد الإغلاق</label><input id="pollEnd-${x.id}" type="datetime-local" value="${pollEndInput(x)}"><button class="s" onclick="savePollEnd('${x.id}')">حفظ موعد الإغلاق</button><b>ملاحظات السكان (${notes.length})</b>${notes.map(f=>`<div class="card"><b>${esc(ulabel(f.unit))}</b><div>${esc(f.note)}</div></div>`).join('')||'<div class="mu">لا توجد ملاحظات مسجلة</div>'}</div>`:''}</div>`}).join('')||'<div class="mu">لا توجد تصويتات</div>');
 }
 window.updatePollNoteCount=id=>{const el=$('#voteNoteCount-'+id),note=$('#voteNote-'+id)?.value||'';if(el){const count=pollWordCount(note);el.textContent=count+' / 10 كلمات';el.className=count>10?'mu bad':'mu'}};
 window.addPoll=()=>{
@@ -558,13 +587,24 @@ window.addPoll=()=>{
   const options=[...new Set(o)];
   if(!q||options.length<2)return alert('أدخل موضوع التصويت وخيارين مختلفين على الأقل');
   if(!endValue||!Number.isFinite(end.getTime())||end.getTime()<=Date.now())return alert('أدخل موعد إغلاق صحيحًا في المستقبل');
-  wr(()=>setDoc(doc(db,'polls',uidg()),{q,options,open:true,ts:Date.now(),endsAt:Timestamp.fromDate(end)}));
+  wr(()=>setDoc(doc(db,'polls',uidg()),{q,options,open:true,ts:Date.now(),endsAt:Timestamp.fromDate(end),counts:Object.fromEntries(options.map((_,i)=>[String(i),0]))}));
 };
 window.savePollEnd=(id)=>{
   if(!superadmin)return alert('تعديل موعد الإغلاق متاح للسوبر أدمن فقط');
   const value=$('#pollEnd-'+id)?.value,end=new Date(value);
   if(!value||!Number.isFinite(end.getTime()))return alert('أدخل تاريخًا ووقتًا صحيحين');
   return wr(()=>updateDoc(doc(db,'polls',id),{endsAt:Timestamp.fromDate(end)}));
+};
+window.recountPoll=id=>{
+  if(!superadmin)return alert('إدارة التصويت متاحة للسوبر أدمن فقط');
+  const p=S.polls.find(x=>x.id===id);if(!p)return;
+  return wr(async()=>{
+    const snap=await getDocs(query(collection(db,'votes'),where('poll','==',id)));
+    const counts={};p.options.forEach((_,i)=>{counts[String(i)]=0});
+    snap.docs.forEach(d=>{const c=d.data().choice;if(Number.isInteger(c)&&String(c) in counts)counts[String(c)]++});
+    await updateDoc(doc(db,'polls',id),{counts});
+    alert('تم تحديث العدادات من '+snap.size+' صوت');
+  });
 };
 window.togP=id=>{if(!superadmin)return alert('إدارة التصويت متاحة للسوبر أدمن فقط');const p=S.polls.find(x=>x.id===id);if(p)wr(()=>updateDoc(doc(db,'polls',id),{open:!p.open}))};
 window.vote=async(pollId)=>{
@@ -578,6 +618,11 @@ window.vote=async(pollId)=>{
   const uid=auth.currentUser.uid,voteRef=doc(db,'votes',pollId+'_'+uid),feedbackRef=doc(db,'pollFeedback',pollId+'_'+uid),batch=writeBatch(db);
   const voteData={poll:pollId,uid,unit:me.unit,choice};
   if(mine)batch.update(voteRef,{choice});else batch.set(voteRef,voteData);
+  if(poll.counts&&typeof poll.counts==='object'){
+    const pollRef=doc(db,'polls',pollId);
+    if(!mine)batch.update(pollRef,{['counts.'+choice]:increment(1)});
+    else if(mine.choice!==choice)batch.update(pollRef,{['counts.'+choice]:increment(1),['counts.'+mine.choice]:increment(-1)});
+  }
   const oldNote=S.myPollFeedback.find(f=>f.poll===pollId);
   if(note)batch.set(feedbackRef,{poll:pollId,uid,unit:me.unit,note});else if(oldNote)batch.delete(feedbackRef);
   try{await batch.commit();delete voteDrafts[pollId];alert(mine?'تم حفظ تعديل تصويتك':'تم تسجيل تصويتك')}catch(e){err(e)}
@@ -1341,8 +1386,19 @@ window.enablePush=async()=>{
 };
  /* ===== توصيف المبلغ الشهري ===== */
 const _vA2=vDuesA;
+window.duesLoadAll=()=>{duesAll=true;draw()};
+window.duesGoMonth=m=>{M=m;draw()};
 vDuesA=function(){
   _vA2();
+  {
+    const allMode=loadedFeeds.has('dues:all');
+    const other=[...new Set((S.duesPending||[]).filter(x=>x.month!==M).map(x=>x.month))].sort();
+    const bar=document.createElement('div');bar.className='card';
+    bar.innerHTML=(ready.dues?'':'<div class="mu">جارٍ تحميل الرسوم…</div>')+
+      `<div class="row"><span class="mu">المعروض: ${allMode?'كل الشهور':'شهر '+esc(M)+' فقط'}</span>${allMode?'':'<button class="s" onclick="duesLoadAll()">تحميل كل الشهور</button>'}</div>`+
+      (other.length?`<div class="mu wn" style="margin-top:6px">إيصالات قيد المراجعة في شهور أخرى: ${other.map(m=>`<a href="#" onclick="duesGoMonth('${esc(m)}');return false">${esc(m)}</a>`).join(' · ')}</div>`:'');
+    $('#v').prepend(bar);
+  }
   const am=$('#am');
   if(am&&!$('#ds')){
     const t=document.createElement('textarea');
@@ -1382,11 +1438,12 @@ window.genDues=()=>{
   wr(async()=>{
     const b=writeBatch(db);
     let count=0;
+    const existingIds=new Set((await duesOfMonth(addMonth)).map(x=>x.id));
 
     units.forEach(u=>{
       const id=u.id+'_'+addMonth;
 
-      if(!S.dues.find(x=>x.id===id)){
+      if(!existingIds.has(id)){
         b.set(
           doc(db,'dues',id),
           {
@@ -1422,15 +1479,15 @@ window.genDues=()=>{
   });
 };
 
-window.deleteDuesBatch=()=>{
+window.deleteDuesBatch=async()=>{
   if(!superadmin){
     return alert('ليس لديك صلاحية حذف الرسوم');
   }
 
   const groups={};
 
-  S.dues
-    .filter(x=>x.month===(window.duesAddMonth||duesAddMonth)&&x.batchId)
+  (await duesOfMonth(window.duesAddMonth||duesAddMonth))
+    .filter(x=>x.batchId)
     .forEach(x=>{
       if(!groups[x.batchId]){
         groups[x.batchId]={
