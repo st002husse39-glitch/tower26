@@ -981,28 +981,16 @@ window.showExpenseReceipt=id=>{
   if(!x||!x.receipt)return alert('لا توجد صورة إيصال لهذا المصروف');
   showReceiptOverlay(x.receipt,'position:fixed;inset:0;background:#000d;display:flex;align-items:center;justify-content:center;z-index:30;padding:20px','max-width:95%;max-height:90%;object-fit:contain');
 };
-let expenseStatusFilter='auto',expenseMonthFilter='auto';
-function expenseMonths(list){return [...new Set(list.map(x=>(x.spentAt||'').slice(0,7)).filter(Boolean))].sort().reverse()}
-function expenseRange(list){
-  if(expenseMonthFilter!=='auto')return expenseMonthFilter;
-  const cur=new Date().toISOString().slice(0,7);
-  return expenseMonths(list).includes(cur)?cur:'all';
-}
-function expenseStatus(list){
-  const r=expenseRange(list);
-  const st=expenseStatusFilter==='auto'?(r==='all'?'pending':'all'):expenseStatusFilter;
-  return (r==='all'&&st==='all')?'pending':st;
-}
+let expenseStatusFilter='all',expenseMonthFilter='all';
 function expenseFilterBox(list){
-  const months=expenseMonths(list),range=expenseRange(list),st=expenseStatus(list);
-  return `<div class="card"><div class="row"><b>فلاتر المصروفات</b><button class="s" onclick="clearExpenseFilters()">مسح الفلاتر</button></div><select id="expenseStatusFilter" onchange="applyExpenseFilters()">${range==='all'?'':'<option value="all" '+(st==='all'?'selected':'')+'>كل الحالات</option>'}<option value="pending" ${st==='pending'?'selected':''}>قيد المراجعة</option><option value="approved" ${st==='approved'?'selected':''}>معتمد</option><option value="rejected" ${st==='rejected'?'selected':''}>مرفوض</option></select><select id="expenseMonthFilter" onchange="applyExpenseFilters()"><option value="all" ${range==='all'?'selected':''}>كل الشهور</option>${months.map(m=>`<option value="${m}" ${range===m?'selected':''}>${m}</option>`).join('')}</select><div class="mu">${range==='all'?'وضع كل الشهور: اختر حالة محددة':'المعروض: شهر '+esc(range)+' فقط — اختر «كل الشهور» لعرض الكل'}</div></div>`;
+  const months=[...new Set(list.map(x=>(x.spentAt||'').slice(0,7)).filter(Boolean))].sort().reverse();
+  return `<div class="card"><div class="row"><b>فلاتر المصروفات</b><button class="s" onclick="clearExpenseFilters()">مسح الفلاتر</button></div><select id="expenseStatusFilter" onchange="applyExpenseFilters()"><option value="all" ${expenseStatusFilter==='all'?'selected':''}>كل الحالات</option><option value="pending" ${expenseStatusFilter==='pending'?'selected':''}>قيد المراجعة</option><option value="approved" ${expenseStatusFilter==='approved'?'selected':''}>معتمد</option><option value="rejected" ${expenseStatusFilter==='rejected'?'selected':''}>مرفوض</option></select><select id="expenseMonthFilter" onchange="applyExpenseFilters()"><option value="all" ${expenseMonthFilter==='all'?'selected':''}>كل الشهور</option>${months.map(m=>`<option value="${m}" ${expenseMonthFilter===m?'selected':''}>${m}</option>`).join('')}</select></div>`;
 }
 function filteredExpenses(list){
-  const r=expenseRange(list),st=expenseStatus(list);
-  return list.filter(x=>(st==='all'||x.status===st)&&(r==='all'||(x.spentAt||'').startsWith(r)));
+  return list.filter(x=>(expenseStatusFilter==='all'||x.status===expenseStatusFilter)&&(expenseMonthFilter==='all'||(x.spentAt||'').startsWith(expenseMonthFilter)));
 }
-window.applyExpenseFilters=()=>{const m=$('#expenseMonthFilter').value,st=$('#expenseStatusFilter').value;expenseMonthFilter=m;expenseStatusFilter=(m==='all'&&st==='all')?'pending':st;draw()};
-window.clearExpenseFilters=()=>{expenseStatusFilter='auto';expenseMonthFilter='auto';draw()};
+window.applyExpenseFilters=()=>{expenseStatusFilter=$('#expenseStatusFilter').value;expenseMonthFilter=$('#expenseMonthFilter').value;draw()};
+window.clearExpenseFilters=()=>{expenseStatusFilter='all';expenseMonthFilter='all';draw()};
 
 window.rebuildCashSummary=()=>{
   if(!superadmin)return alert('هذه العملية متاحة للسوبر يوزر فقط');
