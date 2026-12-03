@@ -990,7 +990,7 @@ window.rebuildCashSummary=()=>{
 };
 
 /*RESTORE-CORE-START*/
-const BK_COLLS=['users','announcements','dues','projects','orders','expenses','requests','polls','votes','pollFeedback'];
+const BK_COLLS=['users','announcements','dues','projects','orders','expenses','requests','polls','votes','pollFeedback','projectCosts'];
 const BK_SETTINGS=['pay','cashSummary'];
 const BK_EXTRA=['auditLog'];
 function bkEncode(value){
@@ -1027,6 +1027,7 @@ function bkValidate(b,projectId){
     if(!BK_COLLS.includes(name)&&!BK_EXTRA.includes(name))return {ok:false,error:'مجموعة غير متوقعة: '+name};
   }
   for(const name of BK_COLLS){
+    if(name==='projectCosts'&&b.collections[name]===undefined)b.collections[name]=[]; // نسخ قديمة قبل إضافة التكاليف
     const arr=b.collections[name];
     if(!Array.isArray(arr))return {ok:false,error:'المجموعة ناقصة في الملف: '+name};
     const seen=new Set();
