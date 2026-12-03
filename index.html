@@ -41,6 +41,20 @@ nav button.on{color:var(--pr);font-weight:700}
 .due-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}.due-stat{border:1px solid var(--bd);border-radius:14px;padding:12px;text-align:center;background:var(--bg)}.due-stat b{display:block;font-size:25px;line-height:1.2;font-weight:900}.due-stat span{font-size:13px;color:var(--mu);font-weight:700}
 .due-item{border:1px solid var(--bd);border-radius:15px;padding:14px;margin:10px 0;background:var(--card)}.due-item-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.due-amount{font-size:19px;font-weight:900}.due-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.due-actions button{width:auto;margin:0}
 @media(max-width:520px){.filter-grid{grid-template-columns:1fr}.due-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.due-stat{padding:9px 4px}.due-stat b{font-size:20px}.section-head{display:block}.section-head .mu{max-width:none}}
+/* تجاوب مع كل المقاسات: الجداول تتحول إلى بطاقات على الجوال، والعرض يتسع على التابلت */
+.card,.section-card,.due-item,td,th{overflow-wrap:anywhere}
+img,canvas,video{max-width:100%;height:auto}
+@media(min-width:768px){body{max-width:860px;padding-inline:24px}}
+@media(min-width:1100px){body{max-width:980px}}
+@media screen and (min-width:641px){table.rt td,table.pjt td{white-space:normal}}
+@media screen and (max-width:640px){
+table.rt,table.pjt{display:block;width:100%;border:0}
+table.rt tbody,table.pjt tbody{display:block}
+table.rt tr.rth,table.pjt tr.rth{display:none}
+table.rt tr,table.pjt tr{display:block;border:1px solid var(--bd);border-radius:10px;padding:6px 10px;margin:8px 0;background:var(--bg)}
+table.rt td,table.pjt td{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border:0;padding:3px 0;white-space:normal;text-align:start;font-size:14px}
+table.rt td[data-label]::before,table.pjt td[data-label]::before{content:attr(data-label);color:var(--mu);font-size:12px;flex:none}
+}
 </style>
 </head>
 <body>
@@ -2539,6 +2553,19 @@ function pjUp(id,file){
   im.src=URL.createObjectURL(file);
 }
 pjW();pjSync();
+// يضيف عنوان العمود لكل خلية حتى تظهر الجداول كبطاقات على الشاشات الصغيرة (لا يغيّر أي بيانات)
+function labelTables(){
+  document.querySelectorAll('table.rt,table.pjt').forEach(t=>{
+    const hs=[];
+    t.querySelectorAll('tr').forEach(tr=>{
+      const ths=tr.querySelectorAll(':scope>th');
+      if(ths.length){tr.classList.add('rth');ths.forEach((h,i)=>{hs[i]=h.textContent.trim()});return}
+      tr.querySelectorAll(':scope>td').forEach((td,i)=>{if(hs[i]&&td.getAttribute('data-label')!==hs[i])td.setAttribute('data-label',hs[i])});
+    });
+  });
+}
+new MutationObserver(labelTables).observe(document.getElementById('app'),{childList:true,subtree:true});
+labelTables();
 </script>
 </body>
 </html>
