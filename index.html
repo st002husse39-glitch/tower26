@@ -2056,7 +2056,7 @@ window.addAdm=()=>{
 
 admUI();
  /* ===== المشاريع ===== */
-S.pj=[];S.po=[];
+S.pj=[];S.po=[];S.pc=[];
 let pjSel=null,pjF={t:'m',sh:'1',a:[]},pjDr={},pjFl='all',pjUid=null,pjAdm=null,pjUn=[];
 const PS={draft:['مسودة','mu'],new:['غير مسدد','bad'],pending:['قيد المراجعة','wn'],paid:['تم استلام المبلغ','ok'],done:['تم التسليم/التنفيذ','ok'],cancelled:['ملغي','mu']};
 const pjTot=a=>a.reduce((s,i)=>s+i.p*i.q,0);
@@ -2091,16 +2091,17 @@ function pjStart(includeCatalog=true,includeOrders=true){
   };
   if(includeCatalog)h('pj',c('projects'));
   if(includeOrders)h('po',admin?c('orders'):query(c('orders'),where('unit','==',me.unit)));
+  if(includeOrders&&admin)h('pc',c('projectCosts'));
 }
 function pjStop(){pjUn.forEach(f=>f());pjUn=[];pjFeedKeys.clear()}
 const pjRef=()=>{if(me)draw()};
 function syncPjSubscription(){
   const u=auth.currentUser;
   if(!u||!me){
-    if(pjUid){pjStop();pjUid=null;pjAdm=null;S.pj=[];S.po=[];}
+    if(pjUid){pjStop();pjUid=null;pjAdm=null;S.pj=[];S.po=[];S.pc=[];}
     return;
   }
-  if(pjUid!==u.uid||pjAdm!==admin){pjStop();pjUid=u.uid;pjAdm=admin;S.pj=[];S.po=[];}
+  if(pjUid!==u.uid||pjAdm!==admin){pjStop();pjUid=u.uid;pjAdm=admin;S.pj=[];S.po=[];S.pc=[];}
   if(tab==='pj')pjStart(true,true);
   else if(tab==='dues'&&!admin)pjStart(false,true);
 }
@@ -2357,6 +2358,7 @@ window.pjDelP=id=>{
       b.delete(doc(db,'orders',x.id));
     });
 
+    (S.pc||[]).filter(x=>x.pid===id).forEach(x=>b.delete(doc(db,'projectCosts',x.id)));
     b.delete(doc(db,'projects',id));
 
     await b.commit();
@@ -2414,6 +2416,51 @@ window.pjDo=k=>{
   document.head.appendChild(sc);
 };
 
+
+/* تكاليف المشروع: حساب منفصل تمامًا عن رصيد الصندوق والمصروفات */
+let pcF={t:'',s:'',a:'',st:'owed'};
+const PCS={owed:['مستحق للمورد','wn'],paid:['مدفوع للمورد','ok']};
+function pjCostBox(p){
+  const o=S.po.filter(x=>x.pid===p.id&&x.status!=='cancelled'),sm=f=>o.filter(f).reduce((a,x)=>a+(+x.total||0),0);
+  const ls=(S.pc||[]).filter(x=>x.pid===p.id).sort((a,b)=>(+a.createdAt||0)-(+b.createdAt||0));
+  const ls2=f=>ls.filter(f).reduce((a,x)=>a+(+x.amount||0),0);
+  const plan=ls2(()=>1),out=ls2(x=>x.status==='paid'),due=ls2(x=>x.status!=='paid');
+  const expected=sm(()=>1),got=sm(pjPd),left=expected-got;
+  const st=(k,v,c)=>`<div class="due-stat"><b class="${c||''}">${money(v)}</b><span>${k}</span></div>`;
+  const rows=ls.map(x=>`<div class="card"><div class="row"><b>${esc(x.title)}${x.supplier?' — '+esc(x.supplier):''}</b><b>${money(x.amount)} جنيه</b></div><div class="row"><b class="${(PCS[x.status]||PCS.owed)[1]}">${(PCS[x.status]||PCS.owed)[0]}${x.status==='paid'&&x.paidAt?' · '+esc(new Date(+x.paidAt).toLocaleDateString('ar-EG')):''}</b>${superadmin?`<span>${x.status==='paid'?'':`<button class="s" onclick="pcPay('${x.id}')">تم الدفع للمورد</button>`}<button class="s" onclick="pcEdit('${x.id}')">✏️ تعديل المبلغ</button><button class="s" onclick="pcDel('${x.id}')">🗑️ حذف</button></span>`:''}</div>${x.note?`<div class="mu">${esc(x.note)}</div>`:''}</div>`).join('')||'<div class="mu">لا توجد بنود تكلفة بعد</div>';
+  const form=superadmin?`<div class="card"><b>إضافة بند تكلفة</b><input placeholder="البند (مثال: كالون وشفرات)" value="${esc(pcF.t)}" oninput="pcSet('t',this.value)"><input placeholder="المورد (اختياري)" value="${esc(pcF.s)}" oninput="pcSet('s',this.value)"><input type="number" min="0" placeholder="المبلغ بالجنيه" value="${esc(pcF.a)}" oninput="pcSet('a',this.value)"><select onchange="pcSet('st',this.value)"><option value="owed" ${pcF.st==='owed'?'selected':''}>مستحق للمورد (لم يُدفع بعد)</option><option value="paid" ${pcF.st==='paid'?'selected':''}>مدفوع للمورد</option></select><button onclick="pcAdd('${p.id}')">إضافة</button></div>`:'';
+  return `<div class="noprint"><h2>تكاليف المشروع</h2><div class="card"><div class="mu">حساب المشروع منفصل عن رصيد الصندوق ولا يظهر في المصروفات</div><div class="due-stats">${st('التكلفة الكلية',plan)}${st('المحصّل من السكان',got,'ok')}${st('مدفوع للموردين',out)}${st('مستحق للموردين',due,due>0?'bad':'')}${st('متبقي على السكان',left,left>0?'bad':'')}${st('المحصّل ناقص المدفوع للموردين',got-out,got-out<0?'bad':'ok')}</div><div class="mu">إجمالي المطلوب من السكان: ${money(expected)} جنيه</div></div>${rows}${form}</div>`;
+}
+window.pcSet=(k,v)=>{pcF[k]=v};
+window.pcAdd=pid=>{
+  if(!superadmin)return alert('ليس لديك صلاحية إضافة تكاليف المشروع');
+  const title=pcF.t.trim(),amount=+pcF.a;
+  if(!title)return alert('اكتب اسم البند');
+  if(!(amount>0))return alert('أدخل مبلغًا صحيحًا');
+  const d={pid,title:title.slice(0,200),supplier:pcF.s.trim().slice(0,200),amount,status:pcF.st==='paid'?'paid':'owed',createdAt:Date.now()};
+  if(d.status==='paid')d.paidAt=Date.now();
+  wr(async()=>{await setDoc(doc(collection(db,'projectCosts')),d);pcF={t:'',s:'',a:'',st:'owed'};pjRe()});
+};
+window.pcPay=id=>{
+  if(!superadmin)return alert('ليس لديك صلاحية تعديل تكاليف المشروع');
+  const x=(S.pc||[]).find(y=>y.id===id);if(!x||x.status==='paid')return;
+  if(!confirm('تأكيد دفع «'+x.title+'» للمورد؟\nالمبلغ: '+x.amount+' جنيه\nلن يؤثر هذا على رصيد الصندوق.'))return;
+  wr(()=>updateDoc(doc(db,'projectCosts',id),{status:'paid',paidAt:Date.now()}));
+};
+window.pcEdit=id=>{
+  if(!superadmin)return alert('ليس لديك صلاحية تعديل تكاليف المشروع');
+  const x=(S.pc||[]).find(y=>y.id===id);if(!x)return;
+  const v=prompt('المبلغ الجديد بالجنيه',x.amount);if(v===null)return;
+  const a=+v;if(!(a>0))return alert('أدخل مبلغًا صحيحًا');
+  wr(()=>updateDoc(doc(db,'projectCosts',id),{amount:a}));
+};
+window.pcDel=id=>{
+  if(!superadmin)return alert('ليس لديك صلاحية حذف تكاليف المشروع');
+  const x=(S.pc||[]).find(y=>y.id===id);if(!x)return;
+  if(!confirm('حذف بند التكلفة «'+x.title+'» ('+x.amount+' جنيه) نهائيًا؟'))return;
+  wr(()=>deleteDoc(doc(db,'projectCosts',id)));
+};
+
 /* المدير: إدارة طلبات مشروع */
 function pjAdminProj(){
   if(pjSel==='*')return pjView(pjRep());
@@ -2426,7 +2473,7 @@ function pjAdminProj(){
     const st=PS[o.status]||[o.status||'حالة غير معروفة','mu'],u=pjUser(o.unit);
     return `<div class="card"><div class="row"><b>${esc(ulabel(o.unit))}${u.name?' — '+esc(u.name):''}</b><b class="${st[1]}">${st[0]}</b></div><div>${esc(pjLine(o))}</div><div class="mu">${o.kind==='base'?'الطلب الأساسي':'طلب إضافات'} · الإجمالي <b>${o.total}</b> جنيه</div><div>${o.receipt?`<button class="s" onclick="pjRc('${o.id}')">عرض الإيصال</button>`:''}${!superadmin&&(o.status==='new'||o.status==='pending')?`<button class="s" onclick="confirmCashProject('${o.id}')">✓ تأكيد استلام المبلغ</button>`:''}${!superadmin&&o.status==='pending'?`<button class="s" onclick="pjSet('${o.id}','new')">✕ رفض الإيصال</button>`:''}${o.status==='paid'?`<button class="s" onclick="pjSet('${o.id}','done')">📦 تأكيد التسليم/التنفيذ</button>`:''}${superadmin&&o.status==='paid'?`<button class="d" onclick="confirmProjectReset('${o.id}')">إعادة إلى قيد المراجعة</button>`:''}</div></div>`;
   }).join('')||'<div class="mu">لا توجد طلبات</div>';
-  return pjView(pjRep())+`<div class="noprint"><h2>إدارة الطلبات</h2><select onchange="pjFilt(this.value)">${fl.map(f=>`<option value="${f[0]}" ${pjFl===f[0]?'selected':''}>${f[1]}</option>`).join('')}</select>${cards}</div>`;
+  return pjView(pjRep())+pjCostBox(p)+`<div class="noprint"><h2>إدارة الطلبات</h2><select onchange="pjFilt(this.value)">${fl.map(f=>`<option value="${f[0]}" ${pjFl===f[0]?'selected':''}>${f[1]}</option>`).join('')}</select>${cards}</div>`;
 }
 window.pjFilt=v=>{pjFl=v;pjRe()};
 window.pjRc=id=>{
