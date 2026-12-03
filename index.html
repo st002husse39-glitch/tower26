@@ -348,7 +348,7 @@ function upload(file){
 function vDuesA(){
   const allM=!!window.duesAllMonths;
   const l=allM?S.dues:S.dues.filter(x=>x.month===M);
-  const filter=(allM&&(window.duesFilter||'all')==='all')?'unpaid':(window.duesFilter||'all');
+  const filter=(allM&&(window.duesFilter||'all')==='all')?'pending':(window.duesFilter||'all');
   const unitFilter=window.duesUnitFilter||'all';
   const filtered=l.filter(x=>(filter==='all'||x.status===filter)&&(unitFilter==='all'||x.unit===unitFilter));
   const n=s=>l.filter(x=>x.status===s).length;
@@ -414,7 +414,7 @@ function vDuesA(){
 }
 
 window.M=M;Object.defineProperty(window,'M',{get:()=>M,set:v=>{M=v}});window.draw=draw;
-window.duesSetRange=v=>{window.duesAllMonths=(v==='all');if(window.duesAllMonths){duesAll=true;window.duesFilter='unpaid'}else{window.duesFilter='all'}draw()};
+window.duesSetRange=v=>{window.duesAllMonths=(v==='all');if(window.duesAllMonths){duesAll=true;window.duesFilter='pending'}else{window.duesFilter='all'}draw()};
 window.clearDuesFilters=()=>{M=month0();window.duesFilter='all';window.duesUnitFilter='all';window.duesAllMonths=false;draw()};
 window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value}));
 // سجل مراجعات السوبر يوزر: من فعل ماذا ومتى (يُكتب مع نفس العملية، ولا يُعدَّل ولا يُحذف من التطبيق)
@@ -1440,7 +1440,7 @@ window.enablePush=async()=>{
  /* ===== توصيف المبلغ الشهري ===== */
 const _vA2=vDuesA;
 window.duesLoadAll=()=>{duesAll=true;window.duesAllMonths=true;draw()};
-window.duesToggleAllMonths=()=>{window.duesAllMonths=true;duesAll=true;window.duesFilter='unpaid';draw()};
+window.duesToggleAllMonths=()=>{window.duesAllMonths=true;duesAll=true;window.duesFilter='pending';draw()};
 window.duesGoMonth=m=>{M=m;draw()};
 vDuesA=function(){
   _vA2();
