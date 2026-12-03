@@ -83,8 +83,8 @@ const timestampValue=v=>typeof v==='number'?v:(Date.parse(v)||0);
 const uidg=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const today=()=>new Date().toLocaleDateString('ar-EG');
 const month0=()=>new Date().toISOString().slice(0,7);
-const UNITS=[...Array.from({length:8},(_,i)=>({id:'S'+(i+1),label:'محل '+(i+1),t:'c'})),
- ...Array.from({length:88},(_,i)=>{const f=Math.floor(i/8)+1,a=i%8+1;return{id:f+'-'+a,label:`دور ${f} شقة ${a}`,t:'r'}})];
+const UNITS=[...Array.from({length:8},(_,i)=>({id:'S'+(i+1),label:'الدور الأرضي شقة '+(i+1)+' تجاري',t:'c'})),
+ ...Array.from({length:88},(_,i)=>{const f=Math.floor(i/8)+1,a=i%8+1;return{id:f+'-'+a,label:`دور ${f} شقة ${f*10+a}`,t:'r'}})];
 const ulabel=id=>(UNITS.find(u=>u.id===id)||{label:id||'—'}).label;
 const ST={unpaid:['غير مدفوع','bad'],pending:['قيد المراجعة','wn'],paid:['مدفوع','ok']};
 const RS={new:'جديد',prog:'قيد التنفيذ',done:'تم'};
@@ -365,7 +365,7 @@ function vDuesA(){
         <div class="field-label">شهر الرسوم الجديدة</div>
         <input id="addMonth" type="month" value="${window.duesAddMonth||duesAddMonth}" onchange="window.duesAddMonth=this.value">
         <div class="filter-grid">
-          <div><label>نوع الوحدات</label><select id="sc"><option value="r">الشقق السكنية (88)</option><option value="c">المحلات التجارية (8)</option></select></div>
+          <div><label>نوع الوحدات</label><select id="sc"><option value="r">الشقق السكنية (88)</option><option value="c">الوحدات التجارية (8)</option></select></div>
           <div><label>قيمة الرسم</label><input id="am" type="number" min="0" placeholder="المبلغ بالجنيه"></div>
           <div style="display:flex;align-items:end"><button onclick="genDues()">إضافة الرسوم</button></div>
         </div>
@@ -1561,7 +1561,7 @@ window.deleteDuesBatch=async()=>{
       b.type==='r'
         ? 'الشقق السكنية'
         : b.type==='c'
-          ? 'المحلات التجارية'
+          ? 'الوحدات التجارية'
           : 'نوع غير محدد'
     )+
     ' — '+
@@ -2168,7 +2168,7 @@ function pjAdminList(){
 
       <select onchange="pjIn('sh',this.value)">
         <option value="1" ${F.sh==='1'?'selected':''}>
-          يشمل المحلات التجارية
+          يشمل الوحدات التجارية
         </option>
         <option value="0" ${F.sh==='0'?'selected':''}>
           الشقق فقط
