@@ -348,7 +348,7 @@ function upload(file){
 function vDuesA(){
   const allM=!!window.duesAllMonths;
   const l=allM?S.dues:S.dues.filter(x=>x.month===M);
-  const filter=window.duesFilter||'all';
+  const filter=(allM&&(window.duesFilter||'all')==='all')?'unpaid':(window.duesFilter||'all');
   const unitFilter=window.duesUnitFilter||'all';
   const filtered=l.filter(x=>(filter==='all'||x.status===filter)&&(unitFilter==='all'||x.unit===unitFilter));
   const n=s=>l.filter(x=>x.status===s).length;
@@ -379,7 +379,7 @@ function vDuesA(){
         <div><label>شهر العرض</label><input id="m" type="month" value="${M}" onchange="window.duesAllMonths=false;M=this.value;draw()"${allM?' disabled':''}></div>
         <div><label>نطاق العرض</label><select onchange="duesSetRange(this.value)"><option value="month"${allM?'':' selected'}>الشهر المحدد فقط (افتراضي)</option><option value="all"${allM?' selected':''}>كل الشهور</option></select></div>
         <div><label>الوحدة</label><select onchange="window.duesUnitFilter=this.value;draw()"><option value="all" ${unitFilter==='all'?'selected':''}>كل الوحدات</option>${UNITS.map(u=>`<option value="${u.id}" ${unitFilter===u.id?'selected':''}>${u.label}</option>`).join('')}</select></div>
-        <div><label>حالة الرسم</label><select onchange="window.duesFilter=this.value;draw()"><option value="all" ${filter==='all'?'selected':''}>كل الحالات</option><option value="pending" ${filter==='pending'?'selected':''}>قيد المراجعة</option><option value="paid" ${filter==='paid'?'selected':''}>مدفوع</option><option value="unpaid" ${filter==='unpaid'?'selected':''}>غير مدفوع</option></select></div>
+        <div><label>حالة الرسم</label><select onchange="window.duesFilter=this.value;draw()">${allM?'':'<option value="all" '+(filter==='all'?'selected':'')+'>كل الحالات</option>'}<option value="pending" ${filter==='pending'?'selected':''}>قيد المراجعة</option><option value="paid" ${filter==='paid'?'selected':''}>مدفوع</option><option value="unpaid" ${filter==='unpaid'?'selected':''}>غير مدفوع</option></select></div>
       </div>
       <button class="s" onclick="clearDuesFilters()">مسح الفلاتر</button>
       <div class="due-stats">
@@ -414,7 +414,7 @@ function vDuesA(){
 }
 
 window.M=M;Object.defineProperty(window,'M',{get:()=>M,set:v=>{M=v}});window.draw=draw;
-window.duesSetRange=v=>{window.duesAllMonths=(v==='all');if(window.duesAllMonths)duesAll=true;draw()};
+window.duesSetRange=v=>{window.duesAllMonths=(v==='all');if(window.duesAllMonths){duesAll=true;window.duesFilter='unpaid'}else{window.duesFilter='all'}draw()};
 window.clearDuesFilters=()=>{M=month0();window.duesFilter='all';window.duesUnitFilter='all';window.duesAllMonths=false;draw()};
 window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value}));
 // سجل مراجعات السوبر يوزر: من فعل ماذا ومتى (يُكتب مع نفس العملية، ولا يُعدَّل ولا يُحذف من التطبيق)
@@ -1440,7 +1440,7 @@ window.enablePush=async()=>{
  /* ===== توصيف المبلغ الشهري ===== */
 const _vA2=vDuesA;
 window.duesLoadAll=()=>{duesAll=true;window.duesAllMonths=true;draw()};
-window.duesToggleAllMonths=()=>{window.duesAllMonths=true;duesAll=true;draw()};
+window.duesToggleAllMonths=()=>{window.duesAllMonths=true;duesAll=true;window.duesFilter='unpaid';draw()};
 window.duesGoMonth=m=>{M=m;draw()};
 vDuesA=function(){
   _vA2();
