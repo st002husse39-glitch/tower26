@@ -346,14 +346,17 @@ function upload(file){
   im.src=URL.createObjectURL(file);
 }
 function vDuesA(){
-  const l=S.dues.filter(x=>x.month===M);
-  const filter=window.duesFilter||'all';
+  const allM=!!window.duesAllMonths;
+  const l=allM?S.dues:S.dues.filter(x=>x.month===M);
+  const filter=(allM&&(window.duesFilter||'all')==='all')?'pending':(window.duesFilter||'all');
   const unitFilter=window.duesUnitFilter||'all';
   const filtered=l.filter(x=>(filter==='all'||x.status===filter)&&(unitFilter==='all'||x.unit===unitFilter));
   const n=s=>l.filter(x=>x.status===s).length;
   const rank={pending:0,unpaid:1,paid:2};
   const byUnit=(a,b)=>a.unit.localeCompare(b.unit,'en',{numeric:true})||a.id.localeCompare(b.id);
-  const rows=[...filtered].sort((a,b)=>superadmin?((rank[a.status]??9)-(rank[b.status]??9)||byUnit(a,b)):byUnit(a,b));
+  const byMonth=(a,b)=>String(b.month||'').localeCompare(String(a.month||''));
+  const rest=(a,b)=>superadmin?((rank[a.status]??9)-(rank[b.status]??9)||byUnit(a,b)):byUnit(a,b);
+  const rows=[...filtered].sort((a,b)=>allM?(byMonth(a,b)||rest(a,b)):rest(a,b));
 
   $('#v').innerHTML=`
     ${superadmin?`
@@ -373,9 +376,10 @@ function vDuesA(){
     <section class="section-card">
       <div class="section-head"><div><div class="section-kicker">لوحة المتابعة</div><b>إدارة الرسوم</b></div><div class="mu">استخدم الفلاتر للوصول إلى الرسوم المطلوبة بسرعة.</div></div>
       <div class="filter-grid">
-        <div><label>شهر العرض</label><input id="m" type="month" value="${M}" onchange="M=this.value;draw()"></div>
+        <div><label>شهر العرض</label><input id="m" type="month" value="${M}" onchange="window.duesAllMonths=false;M=this.value;draw()"${allM?' disabled':''}></div>
+        <div><label>نطاق العرض</label><select onchange="duesSetRange(this.value)"><option value="month"${allM?'':' selected'}>الشهر المحدد فقط (افتراضي)</option><option value="all"${allM?' selected':''}>كل الشهور</option></select></div>
         <div><label>الوحدة</label><select onchange="window.duesUnitFilter=this.value;draw()"><option value="all" ${unitFilter==='all'?'selected':''}>كل الوحدات</option>${UNITS.map(u=>`<option value="${u.id}" ${unitFilter===u.id?'selected':''}>${u.label}</option>`).join('')}</select></div>
-        <div><label>حالة الرسم</label><select onchange="window.duesFilter=this.value;draw()"><option value="all" ${filter==='all'?'selected':''}>كل الحالات</option><option value="pending" ${filter==='pending'?'selected':''}>قيد المراجعة</option><option value="paid" ${filter==='paid'?'selected':''}>مدفوع</option><option value="unpaid" ${filter==='unpaid'?'selected':''}>غير مدفوع</option></select></div>
+        <div><label>حالة الرسم</label><select onchange="window.duesFilter=this.value;draw()">${allM?'':'<option value="all" '+(filter==='all'?'selected':'')+'>كل الحالات</option>'}<option value="pending" ${filter==='pending'?'selected':''}>قيد المراجعة</option><option value="paid" ${filter==='paid'?'selected':''}>مدفوع</option><option value="unpaid" ${filter==='unpaid'?'selected':''}>غير مدفوع</option></select></div>
       </div>
       <button class="s" onclick="clearDuesFilters()">مسح الفلاتر</button>
       <div class="due-stats">
@@ -392,7 +396,7 @@ function vDuesA(){
     </section>
 
     <section>
-      <div class="section-head"><div><div class="section-kicker">${rows.length} نتيجة</div><b>قائمة الرسوم</b></div><div class="mu">${M} · ${filter==='all'?'كل الحالات':ST[filter]?.[0]||filter}</div></div>
+      <div class="section-head"><div><div class="section-kicker">${rows.length} نتيجة</div><b>قائمة الرسوم</b></div><div class="mu">${allM?'كل الشهور':esc(M)} · ${filter==='all'?'كل الحالات':ST[filter]?.[0]||filter}</div></div>
       ${rows.map(x=>`
         <div class="due-item">
           <div class="due-item-head"><div><b>${esc(ulabel(x.unit))}</b><div class="mu">${esc(x.month)} · ${x.desc?esc(x.desc):'بدون توصيف'}</div></div><div class="due-amount">${esc(x.amount)} جنيه</div><b class="${ST[x.status][1]}">${ST[x.status][0]}</b></div>
@@ -410,7 +414,8 @@ function vDuesA(){
 }
 
 window.M=M;Object.defineProperty(window,'M',{get:()=>M,set:v=>{M=v}});window.draw=draw;
-window.clearDuesFilters=()=>{M=month0();window.duesFilter='all';window.duesUnitFilter='all';draw()};
+window.duesSetRange=v=>{window.duesAllMonths=(v==='all');if(window.duesAllMonths){duesAll=true;window.duesFilter='pending'}else{window.duesFilter='all'}draw()};
+window.clearDuesFilters=()=>{M=month0();window.duesFilter='all';window.duesUnitFilter='all';window.duesAllMonths=false;draw()};
 window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value}));
 // سجل مراجعات السوبر يوزر: من فعل ماذا ومتى (يُكتب مع نفس العملية، ولا يُعدَّل ولا يُحذف من التطبيق)
 const actorInfo=()=>({actorUid:auth.currentUser.uid,actorName:String((me&&(me.name||me.username))||'').slice(0,100),actorEmail:String(auth.currentUser.email||'')});
@@ -1434,16 +1439,17 @@ window.enablePush=async()=>{
 };
  /* ===== توصيف المبلغ الشهري ===== */
 const _vA2=vDuesA;
-window.duesLoadAll=()=>{duesAll=true;draw()};
+window.duesLoadAll=()=>{duesAll=true;window.duesAllMonths=true;draw()};
+window.duesToggleAllMonths=()=>{window.duesAllMonths=true;duesAll=true;window.duesFilter='pending';draw()};
 window.duesGoMonth=m=>{M=m;draw()};
 vDuesA=function(){
   _vA2();
   {
-    const allMode=loadedFeeds.has('dues:all');
+    const allMode=!!window.duesAllMonths;
     const other=[...new Set((S.duesPending||[]).filter(x=>x.month!==M).map(x=>x.month))].sort();
     const bar=document.createElement('div');bar.className='card';
     bar.innerHTML=(ready.dues?'':'<div class="mu">جارٍ تحميل الرسوم…</div>')+
-      `<div class="row"><span class="mu">المعروض: ${allMode?'كل الشهور':'شهر '+esc(M)+' فقط'}</span>${allMode?'':'<button class="s" onclick="duesLoadAll()">تحميل كل الشهور</button>'}</div>`+
+      `<div class="row"><span class="mu">المعروض: ${allMode?'كل الشهور':'شهر '+esc(M)+' فقط'}</span>${allMode?'':'<button class="s" onclick="duesToggleAllMonths()">عرض كل الشهور</button>'}</div>`+
       (other.length?`<div class="mu wn" style="margin-top:6px">إيصالات قيد المراجعة في شهور أخرى: ${other.map(m=>`<a href="#" onclick="duesGoMonth('${esc(m)}');return false">${esc(m)}</a>`).join(' · ')}</div>`:'');
     $('#v').prepend(bar);
   }
