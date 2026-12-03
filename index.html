@@ -49,7 +49,7 @@ nav button.on{color:var(--pr);font-weight:700}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword,updatePassword,EmailAuthProvider,reauthenticateWithCredential} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,arrayUnion,increment,Timestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,orderBy,limit,startAfter,arrayUnion,increment,Timestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {getMessaging,getToken} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
 const CFG={apiKey:"AIzaSyAR1WLDgsyxZmClQhXwWzyhk-YJDQvCV3Q",authDomain:"safwa-towers-b26.firebaseapp.com",projectId:"safwa-towers-b26",storageBucket:"safwa-towers-b26.firebasestorage.app",messagingSenderId:"39177856586",appId:"1:39177856586:web:40a41d72bc0947caa128b3"};
@@ -127,8 +127,9 @@ async function cleanupOldReceipts(uid,profile){
     receiptCleanupMonthInFlight='';
   }
 }
+let auditState={items:[],cursor:null,loading:false,done:false,loaded:false};
 function clearDataFeeds(){
-  feedUnsubs.forEach(f=>f());feedUnsubs=[];loadedFeeds.clear();ready={};
+  feedUnsubs.forEach(f=>f());feedUnsubs=[];loadedFeeds.clear();ready={};auditState={items:[],cursor:null,loading:false,done:false,loaded:false};
   S.ann=[];S.dues=[];S.req=[];S.polls=[];S.votes=[];S.pollFeedback=[];S.myPollFeedback=[];S.users=[];S.expenses=[];S.set={};S.cashSummary={approvedExpenses:0};delete S.cashSummaryError;
 }
 function sub(key,q,onNew){
@@ -320,6 +321,35 @@ function vDuesA(){
 window.M=M;Object.defineProperty(window,'M',{get:()=>M,set:v=>{M=v}});window.draw=draw;
 window.clearDuesFilters=()=>{M=month0();window.duesFilter='all';window.duesUnitFilter='all';draw()};
 window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value}));
+// سجل مراجعات السوبر يوزر: من فعل ماذا ومتى (يُكتب مع نفس العملية، ولا يُعدَّل ولا يُحذف من التطبيق)
+const actorInfo=()=>({actorUid:auth.currentUser.uid,actorName:String((me&&(me.name||me.username))||'').slice(0,100),actorEmail:String(auth.currentUser.email||'')});
+const auditEntry=(action,kind,targetId,summary)=>({...actorInfo(),action,kind,targetId:String(targetId),summary:String(summary).slice(0,200),at:Date.now()});
+const AUDIT_L={expense_approved:'اعتمد مصروفًا',expense_rejected:'رفض مصروفًا',expense_reset:'أرجع مصروفًا إلى قيد المراجعة',due_reset:'أعاد رسمًا من مدفوع إلى قيد المراجعة'};
+// السجل لا يقرأ أي شيء من Firestore عند فتح الصندوق: التحميل فقط عند الضغط على الزر، 50 حركة في كل مرة
+window.auditLoad=async mode=>{
+  if(!superadmin||auditState.loading)return;
+  const fresh=mode!=='older';
+  auditState.loading=true;draw();
+  try{
+    const parts=[collection(db,'auditLog'),orderBy('at','desc')];
+    if(!fresh&&auditState.cursor)parts.push(startAfter(auditState.cursor));
+    parts.push(limit(50));
+    const snap=await getDocs(query(...parts));
+    const items=snap.docs.map(d=>({id:d.id,...d.data()}));
+    auditState.items=fresh?items:auditState.items.concat(items);
+    if(snap.docs.length)auditState.cursor=snap.docs[snap.docs.length-1];
+    auditState.done=snap.docs.length<50;
+    auditState.loaded=true;
+  }catch(e){err(e)}
+  finally{auditState.loading=false;draw()}
+};
+function auditSection(){
+  const a=auditState,rows=a.items;
+  const btns=a.loading?'<div class="mu">جاري التحميل...</div>':`<button class="s" onclick="auditLoad('fresh')">${a.loaded?'تحديث: عرض آخر 50 حركة':'عرض آخر 50 حركة'}</button>${a.loaded&&!a.done?`<button class="s" onclick="auditLoad('older')">عرض الأقدم</button>`:''}`;
+  return `<section class="section-card"><div class="section-head"><div><div class="section-kicker">للسوبر يوزر فقط</div><b>سجل مراجعات السوبر يوزر</b></div><div class="mu">اعتماد/رفض/إرجاع المصروفات وإعادة الرسوم للمراجعة. لا يُحمَّل إلا عند الضغط على الزر لتوفير القراءات.</div></div>
+  ${btns}
+  ${a.loaded?`<div class="mu">المعروض: ${rows.length} حركة${a.done?' (انتهى السجل)':''}</div><div style="overflow-x:auto"><table class="rt"><tr><th>الوقت</th><th>بواسطة</th><th>الإجراء</th><th>التفاصيل</th></tr>${rows.map(x=>`<tr><td>${esc(new Date(x.at||0).toLocaleString('ar-EG'))}</td><td>${esc(x.actorName||'—')}<div class="mu">${esc(x.actorEmail||'')}</div></td><td>${esc(AUDIT_L[x.action]||x.action||'')}</td><td>${esc(x.summary||'')}</td></tr>`).join('')||'<tr><td colspan="4" class="mu">لا توجد إجراءات مسجلة بعد</td></tr>'}</table></div>`:''}</section>`;
+}
 // طريقة التأكيد للتقارير: فارغة للرسوم القديمة أو غير المدفوعة
 const confirmLabel=x=>x.status==='paid'&&x.confirmMethod?(x.confirmMethod==='cash'?'نقدي':'إيصال'):'';
 window.setD=(id,s)=>wr(()=>{
@@ -459,13 +489,10 @@ window.confirmDuesReset=id=>{
   }
 
   wr(async()=>{
-    await updateDoc(
-      doc(db,'dues',id),
-      {
-        status:'pending',
-        paidAt:null
-      }
-    );
+    const b=writeBatch(db);
+    b.update(doc(db,'dues',id),{status:'pending',paidAt:null});
+    b.set(doc(collection(db,'auditLog')),auditEntry('due_reset','due',id,ulabel(d.unit)+' · '+d.month+' · '+d.amount+' جنيه'));
+    await b.commit();
 
     alert(
       'تم تغيير حالة الرسم إلى قيد المراجعة، وأصبح ظاهرًا لأمين الصندوق.'
@@ -1000,6 +1027,7 @@ function vCash(){
     </section>
     <h2>حركة الصندوق</h2>
     <div class="card" style="overflow-x:auto"><table class="rt"><tr><th>التاريخ</th><th>البيان</th><th>التفاصيل</th><th>إيراد</th><th>مصروف</th><th>الحالة</th></tr>${movements.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.title)}</td><td>${esc(x.detail)}</td><td class="ok">${x.kind==='income'?money(x.amount)+' جنيه':'—'}</td><td class="bad">${x.kind==='expense'?money(x.amount)+' جنيه':'—'}</td><td>${x.status}</td></tr>`).join('')||`<tr><td colspan="6" class="mu">لا توجد حركة مالية مسجلة</td></tr>`}</table></div>
+    ${auditSection()}
   `;
 }
 
@@ -1025,6 +1053,7 @@ function vExpenses(){
       ${list.map(x=>`
         <div class="card"><div class="row"><b>${esc(x.title||'مصروف')}</b><b class="${x.status==='approved'?'ok':x.status==='rejected'?'bad':'wn'}">${x.status==='approved'?'معتمد':x.status==='rejected'?'مرفوض':'قيد المراجعة'}</b></div>
         <div>القيمة: <b>${money(x.amount)} جنيه</b></div><div class="mu">التاريخ: ${esc(x.spentAt||'—')} · ${esc(x.description||'لا توجد تفاصيل')}</div>
+        ${x.status!=='pending'&&x.reviewedByName?`<div class="mu">${x.status==='approved'?'اعتمده':'رفضه'}: ${esc(x.reviewedByName)} · ${esc(new Date(x.reviewedAt||0).toLocaleString('ar-EG'))}</div>`:''}
         ${x.receipt?`<button class="s" onclick="showExpenseReceipt('${x.id}')">عرض إيصال المصروف</button>`:''}
         ${x.status!=='pending'?`<button class="s" onclick="resetExpenseToPending('${x.id}')">إعادة إلى قيد المراجعة</button>`:''}
         ${x.status==='rejected'?`<button class="d" onclick="deleteRejectedExpense('${x.id}')">حذف المصروف المرفوض</button>`:''}</div>
@@ -1052,11 +1081,12 @@ window.reviewExpense=async(id,status)=>{
   if(note===null)return;
   const file=status==='approved'?document.getElementById('exReviewReceipt-'+id)?.files[0]:null;
   wr(async()=>{
-    const data={status:status,reviewedBy:auth.currentUser.uid,reviewedAt:Date.now(),reviewNote:note.trim()};
+    const data={status:status,reviewedBy:auth.currentUser.uid,reviewedByName:actorInfo().actorName,reviewedAt:Date.now(),reviewNote:note.trim()};
     if(status==='rejected')data.receipt='';
     if(file)data.receipt=await readExpenseReceipt(file);
     const b=writeBatch(db);
     b.update(doc(db,'expenses',id),data);
+    b.set(doc(collection(db,'auditLog')),auditEntry(status==='approved'?'expense_approved':'expense_rejected','expense',id,(x.title||'مصروف')+' · '+(x.amount||0)+' جنيه'));
     if(status==='approved')b.set(doc(db,'settings','cashSummary'),{
       approvedExpenses:increment(+x.amount||0),unitCount:UNITS.length,updatedAt:Date.now()
     },{merge:true});
@@ -1086,9 +1116,11 @@ window.resetExpenseToPending=id=>{
     b.update(doc(db,'expenses',id),{
       status:'pending',
       reviewedBy:'',
+      reviewedByName:'',
       reviewedAt:0,
       reviewNote:'تم إرجاع المصروف للمراجعة بواسطة السوبر يوزر'
     });
+    b.set(doc(collection(db,'auditLog')),auditEntry('expense_reset','expense',id,(x.title||'مصروف')+' · '+(x.amount||0)+' جنيه · كان: '+(x.status==='approved'?'معتمد':'مرفوض')));
     if(x.status==='approved')b.set(doc(db,'settings','cashSummary'),{
       approvedExpenses:approvedExpensesAfter,unitCount:UNITS.length,updatedAt:Date.now()
     },{merge:true});
