@@ -49,7 +49,7 @@ nav button.on{color:var(--pr);font-weight:700}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword,updatePassword,EmailAuthProvider,reauthenticateWithCredential} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,arrayUnion,increment,Timestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,orderBy,limit,startAfter,arrayUnion,increment,Timestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {getMessaging,getToken} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
 const CFG={apiKey:"AIzaSyAR1WLDgsyxZmClQhXwWzyhk-YJDQvCV3Q",authDomain:"safwa-towers-b26.firebaseapp.com",projectId:"safwa-towers-b26",storageBucket:"safwa-towers-b26.firebasestorage.app",messagingSenderId:"39177856586",appId:"1:39177856586:web:40a41d72bc0947caa128b3"};
@@ -127,9 +127,10 @@ async function cleanupOldReceipts(uid,profile){
     receiptCleanupMonthInFlight='';
   }
 }
+let auditState={items:[],cursor:null,loading:false,done:false,loaded:false};
 function clearDataFeeds(){
-  feedUnsubs.forEach(f=>f());feedUnsubs=[];loadedFeeds.clear();ready={};
-  S.ann=[];S.dues=[];S.req=[];S.polls=[];S.votes=[];S.pollFeedback=[];S.myPollFeedback=[];S.users=[];S.expenses=[];S.auditLog=[];S.set={};S.cashSummary={approvedExpenses:0};delete S.cashSummaryError;
+  feedUnsubs.forEach(f=>f());feedUnsubs=[];loadedFeeds.clear();ready={};auditState={items:[],cursor:null,loading:false,done:false,loaded:false};
+  S.ann=[];S.dues=[];S.req=[];S.polls=[];S.votes=[];S.pollFeedback=[];S.myPollFeedback=[];S.users=[];S.expenses=[];S.set={};S.cashSummary={approvedExpenses:0};delete S.cashSummaryError;
 }
 function sub(key,q,onNew){
   if(loadedFeeds.has(key))return;
@@ -175,7 +176,7 @@ function startData(){
   }else if(tab==='exp'&&admin){
     sub('expenses',superadmin?c('expenses'):query(c('expenses'),where('createdBy','==',auth.currentUser.uid)));
   }else if(tab==='cash'&&superadmin){
-    sub('dues',c('dues'));sub('expenses',c('expenses'));sub('auditLog',c('auditLog'));
+    sub('dues',c('dues'));sub('expenses',c('expenses'));
   }else if(tab==='res'&&admin){
     sub('users',c('users'));
   }else if(tab==='rep'&&admin){
@@ -324,10 +325,30 @@ window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value})
 const actorInfo=()=>({actorUid:auth.currentUser.uid,actorName:String((me&&(me.name||me.username))||'').slice(0,100),actorEmail:String(auth.currentUser.email||'')});
 const auditEntry=(action,kind,targetId,summary)=>({...actorInfo(),action,kind,targetId:String(targetId),summary:String(summary).slice(0,200),at:Date.now()});
 const AUDIT_L={expense_approved:'اعتمد مصروفًا',expense_rejected:'رفض مصروفًا',expense_reset:'أرجع مصروفًا إلى قيد المراجعة',due_reset:'أعاد رسمًا من مدفوع إلى قيد المراجعة'};
+// السجل لا يقرأ أي شيء من Firestore عند فتح الصندوق: التحميل فقط عند الضغط على الزر، 50 حركة في كل مرة
+window.auditLoad=async mode=>{
+  if(!superadmin||auditState.loading)return;
+  const fresh=mode!=='older';
+  auditState.loading=true;draw();
+  try{
+    const parts=[collection(db,'auditLog'),orderBy('at','desc')];
+    if(!fresh&&auditState.cursor)parts.push(startAfter(auditState.cursor));
+    parts.push(limit(50));
+    const snap=await getDocs(query(...parts));
+    const items=snap.docs.map(d=>({id:d.id,...d.data()}));
+    auditState.items=fresh?items:auditState.items.concat(items);
+    if(snap.docs.length)auditState.cursor=snap.docs[snap.docs.length-1];
+    auditState.done=snap.docs.length<50;
+    auditState.loaded=true;
+  }catch(e){err(e)}
+  finally{auditState.loading=false;draw()}
+};
 function auditSection(){
-  const rows=(S.auditLog||[]).slice().sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,50);
-  return `<section class="section-card"><div class="section-head"><div><div class="section-kicker">للسوبر يوزر فقط</div><b>سجل مراجعات السوبر يوزر</b></div><div class="mu">آخر ${rows.length} إجراء: اعتماد/رفض/إرجاع المصروفات وإعادة الرسوم للمراجعة.</div></div>
-  <div style="overflow-x:auto"><table class="rt"><tr><th>الوقت</th><th>بواسطة</th><th>الإجراء</th><th>التفاصيل</th></tr>${rows.map(x=>`<tr><td>${esc(new Date(x.at||0).toLocaleString('ar-EG'))}</td><td>${esc(x.actorName||'—')}<div class="mu">${esc(x.actorEmail||'')}</div></td><td>${esc(AUDIT_L[x.action]||x.action||'')}</td><td>${esc(x.summary||'')}</td></tr>`).join('')||'<tr><td colspan="4" class="mu">لا توجد إجراءات مسجلة بعد</td></tr>'}</table></div></section>`;
+  const a=auditState,rows=a.items;
+  const btns=a.loading?'<div class="mu">جاري التحميل...</div>':`<button class="s" onclick="auditLoad('fresh')">${a.loaded?'تحديث: عرض آخر 50 حركة':'عرض آخر 50 حركة'}</button>${a.loaded&&!a.done?`<button class="s" onclick="auditLoad('older')">عرض الأقدم</button>`:''}`;
+  return `<section class="section-card"><div class="section-head"><div><div class="section-kicker">للسوبر يوزر فقط</div><b>سجل مراجعات السوبر يوزر</b></div><div class="mu">اعتماد/رفض/إرجاع المصروفات وإعادة الرسوم للمراجعة. لا يُحمَّل إلا عند الضغط على الزر لتوفير القراءات.</div></div>
+  ${btns}
+  ${a.loaded?`<div class="mu">المعروض: ${rows.length} حركة${a.done?' (انتهى السجل)':''}</div><div style="overflow-x:auto"><table class="rt"><tr><th>الوقت</th><th>بواسطة</th><th>الإجراء</th><th>التفاصيل</th></tr>${rows.map(x=>`<tr><td>${esc(new Date(x.at||0).toLocaleString('ar-EG'))}</td><td>${esc(x.actorName||'—')}<div class="mu">${esc(x.actorEmail||'')}</div></td><td>${esc(AUDIT_L[x.action]||x.action||'')}</td><td>${esc(x.summary||'')}</td></tr>`).join('')||'<tr><td colspan="4" class="mu">لا توجد إجراءات مسجلة بعد</td></tr>'}</table></div>`:''}</section>`;
 }
 // طريقة التأكيد للتقارير: فارغة للرسوم القديمة أو غير المدفوعة
 const confirmLabel=x=>x.status==='paid'&&x.confirmMethod?(x.confirmMethod==='cash'?'نقدي':'إيصال'):'';
