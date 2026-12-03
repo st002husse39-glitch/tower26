@@ -63,7 +63,7 @@ table.rt td[data-label]::before,table.pjt td[data-label]::before{content:attr(da
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword,updatePassword,EmailAuthProvider,reauthenticateWithCredential} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,orderBy,limit,startAfter,arrayUnion,increment,Timestamp,initializeFirestore,persistentLocalCache,persistentMultipleTabManager,terminate,clearIndexedDbPersistence} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,orderBy,limit,startAfter,arrayUnion,increment,Timestamp,initializeFirestore,persistentLocalCache,persistentMultipleTabManager,terminate,clearIndexedDbPersistence,waitForPendingWrites,getDocFromServer} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {getMessaging,getToken} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
 const CFG={apiKey:"AIzaSyAR1WLDgsyxZmClQhXwWzyhk-YJDQvCV3Q",authDomain:"safwa-towers-b26.firebaseapp.com",projectId:"safwa-towers-b26",storageBucket:"safwa-towers-b26.firebasestorage.app",messagingSenderId:"39177856586",appId:"1:39177856586:web:40a41d72bc0947caa128b3"};
@@ -91,7 +91,53 @@ const RS={new:'جديد',prog:'قيد التنفيذ',done:'تم'};
 let restoring=false;
 let me=null,admin=false,superadmin=false,tab='ann',M=month0(),duesAddMonth=month0(),S={ann:[],dues:[],req:[],polls:[],votes:[],legacyVotes:[],duesPending:[],pollFeedback:[],myPollFeedback:[],users:[],expenses:[],set:{},cashSummary:{approvedExpenses:0}},unsubs=[],seen=+(localStorage.getItem('seen')||0),ready={};
 const err=e=>alert('تعذر تنفيذ العملية: '+(e.code||e.message));
-const wr=async f=>{try{await f()}catch(e){err(e)}};
+const wr=async f=>{
+  if(!navigator.onLine){alert('لا يوجد إنترنت الآن، لم يتم تنفيذ العملية. حاول مرة أخرى بعد عودة الاتصال.');return}
+  try{await f()}catch(e){err(e)}
+};
+// عمليات الساكن المهمة (تصويت/إيصال): تُسجَّل على الجهاز لحين تأكيد السيرفر، ويظهر شريط تحذير طالما لم تصل
+const pendKey=()=>'pend_'+(auth.currentUser?auth.currentUser.uid:'x');
+const pendRead=()=>{try{return JSON.parse(localStorage.getItem(pendKey())||'[]')}catch(e){return[]}};
+function pendCount(){
+  if(!auth.currentUser)return 0;
+  const docs=[...(S.votes||[]),...(S.dues||[])].filter(d=>d._pw).length;
+  return pendRead().length+docs;
+}
+function pendBar(){
+  let el=document.getElementById('pendBar');
+  const n=pendCount();
+  if(!n){if(el)el.remove();return}
+  if(!el){el=document.createElement('div');el.id='pendBar';el.style.cssText='position:sticky;top:0;z-index:50;background:#b91c1c;color:#fff;padding:10px 12px;border-radius:10px;margin:6px 0;font-size:14px;line-height:1.6';document.body.prepend(el)}
+  el.textContent='⚠️ لم يتم إرسال بعض عملياتك إلى الإدارة بعد (الإنترنت غير متاح أو الإرسال لم يكتمل). لا تعتبرها تمت. افتح التطبيق مع وجود إنترنت حتى تُرسل وتظهر رسالة تأكيد.';
+}
+function pendWrite(a){localStorage.setItem(pendKey(),JSON.stringify(a));pendBar()}
+async function tracked(desc,f){
+  if(!navigator.onLine){alert('لا يوجد إنترنت الآن، لم يتم إرسال العملية. حاول مرة أخرى بعد عودة الاتصال.');return false}
+  const id=uidg();pendWrite([...pendRead(),{id,ts:Date.now(),...desc}]);
+  const timer=setTimeout(()=>alert('الإرسال لم يكتمل بعد بسبب ضعف الإنترنت. لا تغلق التطبيق حتى تظهر رسالة التأكيد.'),10000);
+  try{await f();return true}
+  finally{clearTimeout(timer);pendWrite(pendRead().filter(x=>x.id!==id))}
+}
+let pendResumedFor='';
+async function resumePending(){
+  const uid=auth.currentUser&&auth.currentUser.uid;
+  if(!uid||pendResumedFor===uid)return;
+  pendResumedFor=uid;
+  const ops=pendRead();pendBar();
+  if(!ops.length)return;
+  try{await waitForPendingWrites(db)}catch(e){return}
+  const bad=[];
+  for(const o of ops){
+    try{
+      if(o.k==='vote'){const s=await getDocFromServer(doc(db,'votes',o.poll+'_'+uid));if(!s.exists()||s.data().choice!==o.choice)bad.push(o)}
+      else{const s=await getDocFromServer(doc(db,o.k==='due'?'dues':'orders',o.id));const st=s.exists()?s.data().status:'';if(!(o.k==='due'?['pending','paid'].includes(st):['pending','paid','done'].includes(st)))bad.push(o)}
+    }catch(e){bad.push(o)}
+  }
+  pendWrite(pendRead().filter(x=>!ops.some(o=>o.id===x.id)));
+  pendBar();
+  alert(bad.length?'بعض العمليات المعلّقة لم يقبلها الخادم ولم تتم (مثلًا انتهى التصويت أو تمت معالجة الرسم). راجع حالتها وأعدها إن لزم.':'تم إرسال العمليات المعلّقة بنجاح.');
+}
+window.addEventListener('online',()=>{pendBar()});
 // يصغّر صورة الإيصال: أطول ضلع maxDim، ويخفض الجودة تدريجيًا حتى يصبح الحجم أقل من targetChars (أو يصل لحد أدنى للجودة)
 function shrinkImage(im,maxDim,startQ,targetChars){
   const k=Math.min(1,maxDim/Math.max(im.width,im.height)),c=document.createElement('canvas');
@@ -152,8 +198,8 @@ function clearDataFeeds(){
 function sub(key,q,onNew){
   if(loadedFeeds.has(key))return;
   loadedFeeds.add(key);
-  const stop=onSnapshot(q,s=>{
-    S[key]=s.docs.map(d=>({id:d.id,...d.data()}));
+  const stop=onSnapshot(q,{includeMetadataChanges:true},s=>{
+    S[key]=s.docs.map(d=>({id:d.id,...d.data(),_pw:!!(d.metadata&&d.metadata.hasPendingWrites)}));
     if(ready[key]&&onNew)s.docChanges().forEach(c=>onNew(c));
     ready[key]=1;draw();
   },e=>{loadedFeeds.delete(key);console.warn(key,e.code)});
@@ -165,7 +211,7 @@ function subDues(scope){
   Object.keys(duesStops).forEach(k=>{duesStops[k]();delete duesStops[k];loadedFeeds.delete(k)});
   loadedFeeds.add(key);ready.dues=0;S.dues=[];
   const q=scope==='all'?collection(db,'dues'):query(collection(db,'dues'),where('month','==',scope));
-  const stop=onSnapshot(q,s=>{S.dues=s.docs.map(d=>({id:d.id,...d.data()}));ready.dues=1;draw()},e=>{loadedFeeds.delete(key);delete duesStops[key];console.warn('dues',e.code)});
+  const stop=onSnapshot(q,{includeMetadataChanges:true},s=>{S.dues=s.docs.map(d=>({id:d.id,...d.data(),_pw:!!(d.metadata&&d.metadata.hasPendingWrites)}));ready.dues=1;draw()},e=>{loadedFeeds.delete(key);delete duesStops[key];console.warn('dues',e.code)});
   duesStops[key]=stop;feedUnsubs.push(stop);
 }
 async function duesOfMonth(m){
@@ -248,6 +294,7 @@ admin=superadmin;
     }
     me=profile;draw();
     if(nextSuper)cleanupOldReceipts(u.uid,profile);
+    resumePending();
   },()=>{}));
 });
 function loginView(){root.innerHTML=`<h1>🏢 برج 26 — أبراج الصفوة</h1><div class="card"><input id="u" placeholder="اسم المستخدم" autocapitalize="none" autocomplete="username"><input id="p" type="password" placeholder="كلمة المرور" autocomplete="current-password"><button onclick="login()">دخول</button><div id="e" class="bad"></div></div>`}
@@ -261,6 +308,7 @@ function draw(){
   const tabs=admin?[['ann','الإعلانات'],['dues','الرسوم'],['req','الطلبات'],['exp','المصروفات'],...(superadmin?[['cash','الصندوق'],['vote','التصويت']]:[]),['res','السكان'],['me','حسابي']]:[['ann','الإعلانات'],['dues','رسومي'],['req','الصيانة'],['vote','التصويت'],['me','حسابي']];
   root.innerHTML=`<div class="row"><h1>🏢 برج 26</h1><button class="s" onclick="out()">خروج</button></div><div class="mu">${esc(me.name)} — ${admin?'مدير':ulabel(me.unit)}</div><div id="v"></div><nav>${tabs.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="go('${t[0]}')">${t[1]}${t[0]==='ann'&&nAnn?`<span class="dot">${nAnn}</span>`:''}</button>`).join('')}</nav>`;
   ({ann:vAnn,dues:admin?vDuesA:vDues,req:vReq,exp:vExpenses,cash:vCash,vote:vVote,res:vRes,me:vMe}[tab]||vAnn)();
+  pendBar();
 }
 window.go=t=>{
   if(t==='vote'&&admin&&!superadmin){
@@ -287,14 +335,14 @@ window.addAnn=()=>{const t=$('#t').value.trim();if(t)wr(()=>setDoc(doc(db,'annou
 
 function vDues(){
   const d=[...S.dues].sort((a,b)=>b.month.localeCompare(a.month)),owe=d.filter(x=>x.status==='unpaid').reduce((s,x)=>s+(+x.amount||0),0);
-  $('#v').innerHTML=`<div class="card"><div class="mu">المتبقي عليك</div><h1 class="${owe?'bad':'ok'}">${owe} جنيه</h1></div>${S.set.text?`<div class="card"><b>طريقة السداد</b><div>${esc(S.set.text).replace(/\n/g,'<br>')}</div></div>`:''}`+(d.map(x=>`<div class="card"><div class="row"><span>${esc(x.month)} · ${esc(x.amount)} جنيه</span><b class="${ST[x.status][1]}">${ST[x.status][0]}</b></div>${x.status==='unpaid'?`<button onclick="pick('${x.id}')">📷 رفع إيصال التحويل</button>`:''}</div>`).join('')||'<div class="mu">لا توجد رسوم</div>')+'<input id="f" type="file" accept="image/*" hidden>';
+  $('#v').innerHTML=`<div class="card"><div class="mu">المتبقي عليك</div><h1 class="${owe?'bad':'ok'}">${owe} جنيه</h1></div>${S.set.text?`<div class="card"><b>طريقة السداد</b><div>${esc(S.set.text).replace(/\n/g,'<br>')}</div></div>`:''}`+(d.map(x=>`<div class="card"><div class="row"><span>${esc(x.month)} · ${esc(x.amount)} جنيه</span><b class="${x._pw?'bad':ST[x.status][1]}">${x._pw?'⏳ لم يُرسل بعد':ST[x.status][0]}</b></div>${x.status==='unpaid'?`<button onclick="pick('${x.id}')">📷 رفع إيصال التحويل</button>`:''}</div>`).join('')||'<div class="mu">لا توجد رسوم</div>')+'<input id="f" type="file" accept="image/*" hidden>';
 }
 let pid=null;
 window.pick=id=>{pid=id;const f=$('#f');f.value='';f.onchange=()=>f.files[0]&&upload(f.files[0]);f.click()};
 function upload(file){
   const im=new Image();im.onload=()=>{
     const r=shrinkImage(im,900,.6,120000);if(r.length>800000)return alert('الصورة كبيرة، جرّب صورة أخرى');
-    wr(()=>updateDoc(doc(db,'dues',pid),{status:'pending',receipt:r,note:''})).then(()=>alert('تم رفع الإيصال وسيُراجع قريبًا'))};
+    const did=pid;wr(async()=>{if(await tracked({k:'due',id:did},()=>updateDoc(doc(db,'dues',did),{status:'pending',receipt:r,note:''})))alert('تم رفع الإيصال وسيُراجع قريبًا')})};
   im.src=URL.createObjectURL(file);
 }
 function vDuesA(){
@@ -578,7 +626,7 @@ function vVote(){
     const note=draft.note!==undefined?draft.note:(myNote?.note||'');
     const showNote=pollDisagreeIndex(x)>=0&&String(selected)===String(pollDisagreeIndex(x));
     const notes=superadmin?S.pollFeedback.filter(f=>f.poll===x.id&&String(f.note||'').trim()):[];
-    return `<div class="card"><div class="row"><b>${esc(x.q)}</b>${superadmin?`<span><button class="s" onclick="recountPoll('${x.id}')">${hasC?'إعادة حساب العدادات':'تفعيل العدادات'}</button><button class="s" onclick="togP('${x.id}')">${x.open?'إغلاق يدوي':'إعادة فتح'}</button><button class="d" onclick="del('polls','${x.id}')">✕</button></span>`:''}</div><div class="mu">موعد الإغلاق: ${esc(pollEndLabel(x))}${x.open&&pollEndMs(x)!==null&&Date.now()>=pollEndMs(x)?' · انتهى الوقت':''}</div>${x.options.map((o,i)=>{const n=cnt(i),pc=tot?Math.round(n*100/tot):0;return `<div style="margin:8px 0"><div class="row"><span>${esc(o)} ${mine&&mine.choice===i?'✓':''}</span><span class="mu">${n} (${pc}%)</span></div><div class="bar"><i style="width:${pc}%"></i></div></div>`}).join('')}${!superadmin&&active?`<div class="card"><label class="mu" for="voteChoice-${x.id}">${mine?'يمكنك تعديل اختيارك حتى إغلاق التصويت':'اختر تصويتك'}</label><select id="voteChoice-${x.id}" onchange="setVoteDraft('${x.id}','choice',this.value)"><option value="">اختر أحد الخيارات</option>${x.options.map((o,i)=>`<option value="${i}" ${String(selected)===String(i)?'selected':''}>${esc(o)}</option>`).join('')}</select>${showNote?`<label class="mu" for="voteNote-${x.id}">ملاحظة الاعتراض (اختياري، حتى 10 كلمات)</label><textarea id="voteNote-${x.id}" rows="2" maxlength="200" placeholder="اكتب سبب اعتراضك باختصار" oninput="setVoteDraft('${x.id}','note',this.value);updatePollNoteCount('${x.id}')">${esc(note)}</textarea><div id="voteNoteCount-${x.id}" class="mu">${pollWordCount(note)} / 10 كلمات</div>`:''}<button class="s" onclick="vote('${x.id}')">${mine?'حفظ التعديل':'إرسال التصويت'}</button></div>`:''}<div class="mu">${active?'مفتوح للتصويت':x.open?'انتهى الموعد':'مغلق يدويًا'} · ${tot} صوت${mine?' · تم تسجيل تصويتك':''}</div>${superadmin?`<div class="card"><label class="mu" for="pollEnd-${x.id}">تعديل موعد الإغلاق</label><input id="pollEnd-${x.id}" type="datetime-local" value="${pollEndInput(x)}"><button class="s" onclick="savePollEnd('${x.id}')">حفظ موعد الإغلاق</button><b>ملاحظات السكان (${notes.length})</b>${notes.map(f=>`<div class="card"><b>${esc(ulabel(f.unit))}</b><div>${esc(f.note)}</div></div>`).join('')||'<div class="mu">لا توجد ملاحظات مسجلة</div>'}</div>`:''}</div>`}).join('')||'<div class="mu">لا توجد تصويتات</div>');
+    return `<div class="card"><div class="row"><b>${esc(x.q)}</b>${superadmin?`<span><button class="s" onclick="recountPoll('${x.id}')">${hasC?'إعادة حساب العدادات':'تفعيل العدادات'}</button><button class="s" onclick="togP('${x.id}')">${x.open?'إغلاق يدوي':'إعادة فتح'}</button><button class="d" onclick="del('polls','${x.id}')">✕</button></span>`:''}</div><div class="mu">موعد الإغلاق: ${esc(pollEndLabel(x))}${x.open&&pollEndMs(x)!==null&&Date.now()>=pollEndMs(x)?' · انتهى الوقت':''}</div>${x.options.map((o,i)=>{const n=cnt(i),pc=tot?Math.round(n*100/tot):0;return `<div style="margin:8px 0"><div class="row"><span>${esc(o)} ${mine&&mine.choice===i?'✓':''}</span><span class="mu">${n} (${pc}%)</span></div><div class="bar"><i style="width:${pc}%"></i></div></div>`}).join('')}${!superadmin&&active?`<div class="card"><label class="mu" for="voteChoice-${x.id}">${mine?'يمكنك تعديل اختيارك حتى إغلاق التصويت':'اختر تصويتك'}</label><select id="voteChoice-${x.id}" onchange="setVoteDraft('${x.id}','choice',this.value)"><option value="">اختر أحد الخيارات</option>${x.options.map((o,i)=>`<option value="${i}" ${String(selected)===String(i)?'selected':''}>${esc(o)}</option>`).join('')}</select>${showNote?`<label class="mu" for="voteNote-${x.id}">ملاحظة الاعتراض (اختياري، حتى 10 كلمات)</label><textarea id="voteNote-${x.id}" rows="2" maxlength="200" placeholder="اكتب سبب اعتراضك باختصار" oninput="setVoteDraft('${x.id}','note',this.value);updatePollNoteCount('${x.id}')">${esc(note)}</textarea><div id="voteNoteCount-${x.id}" class="mu">${pollWordCount(note)} / 10 كلمات</div>`:''}<button class="s" onclick="vote('${x.id}')">${mine?'حفظ التعديل':'إرسال التصويت'}</button></div>`:''}<div class="mu">${active?'مفتوح للتصويت':x.open?'انتهى الموعد':'مغلق يدويًا'} · ${tot} صوت${mine?(mine._pw?' · ⏳ لم يُرسل بعد':' · تم تسجيل تصويتك'):''}</div>${superadmin?`<div class="card"><label class="mu" for="pollEnd-${x.id}">تعديل موعد الإغلاق</label><input id="pollEnd-${x.id}" type="datetime-local" value="${pollEndInput(x)}"><button class="s" onclick="savePollEnd('${x.id}')">حفظ موعد الإغلاق</button><b>ملاحظات السكان (${notes.length})</b>${notes.map(f=>`<div class="card"><b>${esc(ulabel(f.unit))}</b><div>${esc(f.note)}</div></div>`).join('')||'<div class="mu">لا توجد ملاحظات مسجلة</div>'}</div>`:''}</div>`}).join('')||'<div class="mu">لا توجد تصويتات</div>');
 }
 window.updatePollNoteCount=id=>{const el=$('#voteNoteCount-'+id),note=$('#voteNote-'+id)?.value||'';if(el){const count=pollWordCount(note);el.textContent=count+' / 10 كلمات';el.className=count>10?'mu bad':'mu'}};
 window.addPoll=()=>{
@@ -625,7 +673,7 @@ window.vote=async(pollId)=>{
   }
   const oldNote=S.myPollFeedback.find(f=>f.poll===pollId);
   if(note)batch.set(feedbackRef,{poll:pollId,uid,unit:me.unit,note});else if(oldNote)batch.delete(feedbackRef);
-  try{await batch.commit();delete voteDrafts[pollId];alert(mine?'تم حفظ تعديل تصويتك':'تم تسجيل تصويتك')}catch(e){err(e)}
+  try{if(await tracked({k:'vote',poll:pollId,choice},()=>batch.commit())){delete voteDrafts[pollId];alert(mine?'تم حفظ تعديل تصويتك':'تم تسجيل تصويتك')}}catch(e){err(e)}
 };
 
 function vRes(){
@@ -2743,7 +2791,7 @@ function pjUp(id,file){
     const b=pjBuild(id);
     (async()=>{
   try{
-    await updateDoc(
+    const sent=await tracked({k:'order',id},()=>updateDoc(
       doc(db,'orders',id),
       {
         items:b.items,
@@ -2751,9 +2799,9 @@ function pjUp(id,file){
         status:'pending',
         receipt:r
       }
-    );
+    ));
 
-    alert('تم رفع الإيصال وتحويل الطلب إلى قيد المراجعة');
+    if(sent)alert('تم رفع الإيصال وتحويل الطلب إلى قيد المراجعة');
   }catch(e){
     err(e);
   }
