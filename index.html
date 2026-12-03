@@ -86,6 +86,7 @@ const UNITS=[...Array.from({length:8},(_,i)=>({id:'S'+(i+1),label:'محل '+(i+1
 const ulabel=id=>(UNITS.find(u=>u.id===id)||{label:id||'—'}).label;
 const ST={unpaid:['غير مدفوع','bad'],pending:['قيد المراجعة','wn'],paid:['مدفوع','ok']};
 const RS={new:'جديد',prog:'قيد التنفيذ',done:'تم'};
+let restoring=false;
 let me=null,admin=false,superadmin=false,tab='ann',M=month0(),duesAddMonth=month0(),S={ann:[],dues:[],req:[],polls:[],votes:[],pollFeedback:[],myPollFeedback:[],users:[],expenses:[],set:{},cashSummary:{approvedExpenses:0}},unsubs=[],seen=+(localStorage.getItem('seen')||0),ready={};
 const err=e=>alert('تعذر تنفيذ العملية: '+(e.code||e.message));
 const wr=async f=>{try{await f()}catch(e){err(e)}};
@@ -167,6 +168,7 @@ function watchDoc(key,ref){
   feedUnsubs.push(stop);
 }
 function startData(){
+  if(restoring)return;
   const c=n=>collection(db,n);
   if(tab==='ann'){
     sub('ann',c('announcements'),x=>{if(x.type==='added'&&!admin)notify('📢 '+x.doc.data().title,x.doc.data().body)});
@@ -900,13 +902,149 @@ window.rebuildCashSummary=()=>{
   wr(async()=>{await setDoc(doc(db,'settings','cashSummary'),{approvedExpenses:total,unitCount:UNITS.length,updatedAt:Date.now()},{merge:true});alert('تمت مزامنة إجمالي المصروفات المعتمدة.');});
 };
 
-function backupValue(value){
+/*RESTORE-CORE-START*/
+const BK_COLLS=['users','announcements','dues','projects','orders','expenses','requests','polls','votes','pollFeedback'];
+const BK_SETTINGS=['pay','cashSummary'];
+const BK_EXTRA=['auditLog'];
+function bkEncode(value){
   if(value&&typeof value.toMillis==='function'&&typeof value.toDate==='function'){
     return {__firestoreType:'timestamp',seconds:value.seconds,nanoseconds:value.nanoseconds};
   }
-  if(Array.isArray(value))return value.map(backupValue);
-  if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,backupValue(v)]));
+  if(Array.isArray(value))return value.map(bkEncode);
+  if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,bkEncode(v)]));
   return value;
+}
+function bkDecode(value,F){
+  if(value&&typeof value==='object'&&!Array.isArray(value)&&value.__firestoreType==='timestamp'){
+    return new F.Timestamp(value.seconds,value.nanoseconds);
+  }
+  if(Array.isArray(value))return value.map(v=>bkDecode(v,F));
+  if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,bkDecode(v,F)]));
+  return value;
+}
+function bkStable(v){
+  if(Array.isArray(v))return '['+v.map(bkStable).join(',')+']';
+  if(v&&typeof v==='object')return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+bkStable(v[k])).join(',')+'}';
+  return JSON.stringify(v===undefined?null:v);
+}
+const bkIsObj=v=>v&&typeof v==='object'&&!Array.isArray(v);
+// يفحص ملف النسخة قبل أي مسح: الصيغة، المشروع، المجموعات، المعرفات
+function bkValidate(b,projectId){
+  if(!bkIsObj(b))return {ok:false,error:'الملف ليس نسخة صالحة'};
+  if(b.format!=='tower26-firestore-backup')return {ok:false,error:'صيغة الملف غير معروفة'};
+  if(b.formatVersion!==1&&b.formatVersion!==2)return {ok:false,error:'إصدار صيغة غير مدعوم'};
+  if(b.projectId!==projectId)return {ok:false,error:'النسخة تخص مشروعًا آخر ('+b.projectId+')'};
+  if(!bkIsObj(b.collections))return {ok:false,error:'لا توجد مجموعات في الملف'};
+  const counts={};
+  for(const name of Object.keys(b.collections)){
+    if(!BK_COLLS.includes(name)&&!BK_EXTRA.includes(name))return {ok:false,error:'مجموعة غير متوقعة: '+name};
+  }
+  for(const name of BK_COLLS){
+    const arr=b.collections[name];
+    if(!Array.isArray(arr))return {ok:false,error:'المجموعة ناقصة في الملف: '+name};
+    const seen=new Set();
+    for(const e of arr){
+      if(!bkIsObj(e)||typeof e.id!=='string'||!e.id||e.id.includes('/')||!bkIsObj(e.data))return {ok:false,error:'مستند غير صالح في '+name};
+      if(seen.has(e.id))return {ok:false,error:'معرّف مكرر في '+name+': '+e.id};
+      seen.add(e.id);
+    }
+    counts[name]=arr.length;
+  }
+  if(!bkIsObj(b.settings))return {ok:false,error:'إعدادات التطبيق ناقصة في الملف'};
+  for(const id of Object.keys(b.settings)){
+    if(!BK_SETTINGS.includes(id))return {ok:false,error:'إعداد غير متوقع: '+id};
+    if(b.settings[id]!==null&&!bkIsObj(b.settings[id]))return {ok:false,error:'إعداد غير صالح: '+id};
+  }
+  return {ok:true,counts};
+}
+// يتأكد قبل أي مسح أن «نافذة الاستعادة» (القواعد المؤقتة) منشورة: يكتب مستندًا تجريبيًا في مجموعة غير موجودة بالقواعد العادية ثم يحذفه
+async function bkPreflight(db,F){
+  const ref=F.doc(db,'restoreProbe','probe');
+  try{await F.writeBatch(db).set(ref,{t:Date.now()}).commit();await F.writeBatch(db).delete(ref).commit();return true}
+  catch(e){return false}
+}
+async function bkCommitChunks(db,F,ops,onProgress,label){
+  // ops: [{ref,data?}] ; data undefined => delete. كل دفعة <= 400 عملية و<= 6MB تقريبًا (حد Firestore 10MB)
+  let batch=F.writeBatch(db),n=0,bytes=0,done=0;
+  const flush=async()=>{if(n){await batch.commit();done+=n;batch=F.writeBatch(db);n=0;bytes=0;if(onProgress)onProgress(label+': '+done+'/'+ops.length)}};
+  for(const op of ops){
+    const size=op.data===undefined?100:JSON.stringify(op.data).length+200;
+    if(n>=400||(n&&bytes+size>6000000))await flush();
+    if(op.data===undefined)batch.delete(op.ref);else batch.set(op.ref,op.data);
+    n++;bytes+=size;
+  }
+  await flush();
+}
+// يمسح مجموعات التطبيق ثم يكتب محتوى النسخة. keepUid: مستند المستخدم الحالي لا يُحذف أثناء المسح (يُستبدل فقط لو موجود في النسخة)
+async function bkRestore(db,F,b,keepUid,onProgress){
+  const report={deleted:{},written:{}};
+  for(const name of BK_COLLS){
+    const snap=await F.getDocs(F.collection(db,name));
+    const ops=snap.docs.filter(d=>!(name==='users'&&d.id===keepUid)).map(d=>({ref:d.ref}));
+    await bkCommitChunks(db,F,ops,onProgress,'مسح '+name);
+    report.deleted[name]=ops.length;
+  }
+  for(const id of BK_SETTINGS){
+    const ref=F.doc(db,'settings',id);
+    if(b.settings[id])await bkCommitChunks(db,F,[{ref,data:bkDecode(b.settings[id],F)}],onProgress,'إعدادات '+id);
+    else{const s=await F.getDoc(ref);if(s.exists())await bkCommitChunks(db,F,[{ref}],onProgress,'مسح إعداد '+id)}
+  }
+  for(const name of BK_COLLS){
+    const ops=b.collections[name].map(e=>({ref:F.doc(db,name,e.id),data:bkDecode(e.data,F)}));
+    await bkCommitChunks(db,F,ops,onProgress,'كتابة '+name);
+    report.written[name]=ops.length;
+  }
+  return report;
+}
+// يقرأ كل شيء بعد الاستعادة ويقارن كل مستند بالنسخة حرفيًا
+async function bkVerify(db,F,b,keepUid){
+  const problems=[];let checked=0;
+  for(const name of BK_COLLS){
+    const snap=await F.getDocs(F.collection(db,name));
+    const live=new Map(snap.docs.map(d=>[d.id,bkStable(bkEncode(d.data()))]));
+    const want=new Map(b.collections[name].map(e=>[e.id,bkStable(e.data)]));
+    for(const [id,s] of want){checked++;if(!live.has(id))problems.push(name+'/'+id+' مفقود');else if(live.get(id)!==s)problems.push(name+'/'+id+' مختلف')}
+    for(const id of live.keys())if(!want.has(id)&&!(name==='users'&&id===keepUid))problems.push(name+'/'+id+' زائد');
+  }
+  for(const id of BK_SETTINGS){
+    const s=await F.getDoc(F.doc(db,'settings',id));
+    const want=b.settings[id];
+    if(want){checked++;if(!s.exists())problems.push('settings/'+id+' مفقود');else if(bkStable(bkEncode(s.data()))!==bkStable(want))problems.push('settings/'+id+' مختلف')}
+    else if(s.exists())problems.push('settings/'+id+' زائد');
+  }
+  return {ok:problems.length===0,checked,problems};
+}
+/*RESTORE-CORE-END*/
+const BK_FS={collection,doc,getDocs,getDoc,writeBatch,Timestamp};
+async function buildBackup(onProgress){
+  const names=[...BK_COLLS,...BK_EXTRA];
+  const collections={};let total=0;
+  for(const name of names){
+    const snap=await getDocs(collection(db,name));
+    collections[name]=snap.docs.map(d=>({id:d.id,data:bkEncode(d.data())}));
+    total+=snap.size;
+    if(onProgress)onProgress(total);
+  }
+  const settings={};
+  for(const id of BK_SETTINGS){
+    const snap=await getDoc(doc(db,'settings',id));
+    settings[id]=snap.exists()?bkEncode(snap.data()):null;
+  }
+  return {backup:{
+    format:'tower26-firestore-backup',
+    formatVersion:2,
+    projectId:CFG.projectId,
+    exportedAt:new Date().toISOString(),
+    note:'Firestore application data only. Firebase Authentication accounts and passwords are not included. auditLog is included for reference and is not touched by restore.',
+    collections,
+    settings
+  },total,names};
+}
+function saveBackupFile(backup,prefix){
+  const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json;charset=utf-8'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=`${prefix}-${new Date().toISOString().replace(/[:.]/g,'-')}.json`;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 window.downloadFirestoreBackup=async()=>{
   if(!superadmin)return alert('تنزيل النسخة الاحتياطية متاح للسوبر أدمن فقط');
@@ -915,32 +1053,8 @@ window.downloadFirestoreBackup=async()=>{
   try{
     const ok=confirm('سيتم قراءة جميع مستندات مجموعات التطبيق لإنشاء ملف JSON على هذا الجهاز. تُحتسب قراءة لكل مستند وقد يستغرق التنزيل بعض الوقت.\n\nالملف يتضمن سجلات Firestore، ولا يتضمن حسابات تسجيل الدخول أو كلمات المرور. تابع؟');
     if(!ok)return;
-    const names=['users','announcements','dues','projects','orders','expenses','requests','polls','votes','pollFeedback'];
-    const collections={};let total=0;
-    for(const name of names){
-      const snap=await getDocs(collection(db,name));
-      collections[name]=snap.docs.map(d=>({id:d.id,data:backupValue(d.data())}));
-      total+=snap.size;
-      if(button)button.textContent=`جارٍ النسخ… ${total} سجل`;
-    }
-    const settings={};
-    for(const id of ['pay','cashSummary']){
-      const snap=await getDoc(doc(db,'settings',id));
-      settings[id]=snap.exists()?backupValue(snap.data()):null;
-    }
-    const backup={
-      format:'tower26-firestore-backup',
-      formatVersion:1,
-      projectId:CFG.projectId,
-      exportedAt:new Date().toISOString(),
-      note:'Firestore application data only. Firebase Authentication accounts and passwords are not included.',
-      collections,
-      settings
-    };
-    const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json;charset=utf-8'});
-    const url=URL.createObjectURL(blob),a=document.createElement('a');
-    a.href=url;a.download=`tower26-backup-${new Date().toISOString().replace(/[:.]/g,'-')}.json`;
-    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    const {backup,total,names}=await buildBackup(n=>{if(button)button.textContent=`جارٍ النسخ… ${n} سجل`});
+    saveBackupFile(backup,'tower26-backup');
     alert(`اكتمل إنشاء النسخة: ${total} مستندًا عبر ${names.length} مجموعة، وإعدادات الدفع والصندوق. احفظ الملف في مكان آمن خارج هذا الجهاز.`);
   }catch(e){
     console.error('Firestore backup failed',e);
@@ -948,6 +1062,45 @@ window.downloadFirestoreBackup=async()=>{
   }finally{
     if(button){button.disabled=false;button.textContent='تنزيل نسخة بيانات التطبيق (JSON)'}
   }
+};
+// استعادة نسخة: للسوبر أدمن فقط. تمسح بيانات التطبيق الحالية وتستبدلها بمحتوى الملف ثم تقارن كل مستند.
+window.restoreFirestoreBackup=async()=>{
+  if(!superadmin)return alert('الاستعادة متاحة للسوبر أدمن فقط');
+  const f=$('#firestoreRestoreFile')&&$('#firestoreRestoreFile').files[0];
+  if(!f)return alert('اختر ملف النسخة الاحتياطية أولًا');
+  let b;
+  try{b=JSON.parse(await f.text())}catch(e){return alert('الملف ليس JSON صالحًا')}
+  const v=bkValidate(b,CFG.projectId);
+  if(!v.ok)return alert('لن تتم الاستعادة. '+v.error);
+  const lines=BK_COLLS.map(n=>n+': '+v.counts[n]).join('\n');
+  if(!confirm('نسخة بتاريخ: '+b.exportedAt+'\n\n'+lines+'\n\nسيتم حذف كل بيانات التطبيق الحالية في هذه المجموعات واستبدالها بمحتوى هذه النسخة. أي شيء حدث بعد تاريخ النسخة سيُفقد ويجب إدخاله يدويًا.\n\nسيُنزَّل أولًا ملف أمان بالوضع الحالي. هل تريد المتابعة؟'))return;
+  const word=prompt('للتأكيد النهائي اكتب كلمة: استعادة');
+  if(word!=='استعادة')return alert('تم الإلغاء. لم يتغير شيء.');
+  if(!await bkPreflight(db,BK_FS))return alert('لن تتم الاستعادة ولم يتغير شيء: نافذة الاستعادة غير مفعّلة. يجب أن ينشر المالك قواعد الاستعادة المؤقتة في Firebase أولًا، وبعد الانتهاء يعيد نشر القواعد العادية.');
+  const ov=document.createElement('div');
+  ov.style.cssText='position:fixed;inset:0;background:rgba(255,255,255,.96);z-index:9999;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font-size:18px';
+  ov.innerHTML='<div><b>جارٍ الاستعادة… لا تغلق الصفحة</b><div id="rstMsg" class="mu"></div></div>';
+  document.body.appendChild(ov);
+  const say=t=>{const m=document.getElementById('rstMsg');if(m)m.textContent=t};
+  restoring=true;clearDataFeeds();pjStop();
+  let msg;
+  try{
+    say('تنزيل نسخة أمان من الوضع الحالي…');
+    const cur=await buildBackup(n=>say('نسخة الأمان: '+n+' سجل'));
+    saveBackupFile(cur.backup,'tower26-PRE-RESTORE-backup');
+    if(!confirm('تم تنزيل نسخة أمان من الوضع الحالي. تأكد أن الملف نزل على جهازك ثم اضغط موافق لبدء المسح والاستعادة. إلغاء = لا يتغير شيء.')){msg='تم الإلغاء قبل المسح. لم يتغير شيء.'}
+    else{
+      const rep=await bkRestore(db,BK_FS,b,auth.currentUser.uid,say);
+      say('مراجعة كل مستند مقابل النسخة…');
+      const ver=await bkVerify(db,BK_FS,b,auth.currentUser.uid);
+      msg=ver.ok?'اكتملت الاستعادة وتمت مطابقة '+ver.checked+' مستندًا مع النسخة بدون أي فرق.'
+        :'اكتملت الكتابة لكن المراجعة وجدت '+ver.problems.length+' فرق. أول الفروق:\n'+ver.problems.slice(0,8).join('\n')+'\nأعد تشغيل الاستعادة بنفس الملف.';
+    }
+  }catch(e){
+    console.error('Restore failed',e);
+    msg='توقفت الاستعادة قبل الاكتمال: '+(e.code||e.message)+'\nالمسح/الكتابة غير ذرّي. أعد تشغيل الاستعادة بنفس الملف (آمن للتكرار). ملف الأمان محفوظ على جهازك.';
+  }
+  ov.remove();alert(msg);restoring=false;location.reload();
 };
 
 let cashReportMonth=month0();
@@ -1010,7 +1163,7 @@ function vCash(){
     ...report.approvedExpenses.map(x=>({ts:Date.parse(x.spentAt||'')||0,date:x.spentAt||'—',title:x.title||'مصروف',detail:x.description||'',amount:+x.amount||0,kind:'expense',status:'معتمد'}))
   ].sort((a,b)=>a.ts-b.ts);
   $('#v').innerHTML=`
-    <div class="card"><div class="row"><h2>صندوق العمارة</h2><span class="ok">للسوبر يوزر</span></div><div class="mu">ملخص الإيرادات والمصروفات المعتمدة. المصروفات قيد المراجعة أو المرفوضة لا تخصم من الرصيد.</div><button class="s" onclick="rebuildCashSummary()">إعادة مزامنة إجمالي المصروفات المعتمدة</button><hr><b>نسخة بيانات التطبيق</b><div class="mu">تنزيل سجلات Firestore بصيغة JSON. تشمل البيانات التشغيلية والإيصالات المضمّنة، ولا تشمل حسابات الدخول أو كلمات المرور. يُستهلك من قراءة قاعدة البيانات عند التنزيل.</div><button id="firestoreBackupButton" onclick="downloadFirestoreBackup()">تنزيل نسخة بيانات التطبيق (JSON)</button></div>
+    <div class="card"><div class="row"><h2>صندوق العمارة</h2><span class="ok">للسوبر يوزر</span></div><div class="mu">ملخص الإيرادات والمصروفات المعتمدة. المصروفات قيد المراجعة أو المرفوضة لا تخصم من الرصيد.</div><button class="s" onclick="rebuildCashSummary()">إعادة مزامنة إجمالي المصروفات المعتمدة</button><hr><b>نسخة بيانات التطبيق</b><div class="mu">تنزيل سجلات Firestore بصيغة JSON. تشمل البيانات التشغيلية والإيصالات المضمّنة، ولا تشمل حسابات الدخول أو كلمات المرور. يُستهلك من قراءة قاعدة البيانات عند التنزيل.</div><button id="firestoreBackupButton" onclick="downloadFirestoreBackup()">تنزيل نسخة بيانات التطبيق (JSON)</button><hr><b>استعادة نسخة</b><div class="mu bad">خطر: تمسح كل بيانات التطبيق الحالية وتستبدلها بمحتوى الملف. لا تعمل إلا أثناء نافذة الاستعادة (قواعد مؤقتة ينشرها المالك). تُنزَّل نسخة أمان أولًا.</div><input type="file" id="firestoreRestoreFile" accept="application/json,.json"><button class="s" onclick="restoreFirestoreBackup()">استعادة من ملف نسخة</button></div>
     <div class="g">
       <div class="card"><div class="mu">الرصيد الحالي</div><h1 class="${balance<0?'bad':'ok'}">${money(balance)} جنيه</h1><div class="mu">المبالغ المعتمدة فعليًا</div></div>
       <div class="card"><div class="mu">إجمالي الإيرادات</div><h2 class="ok">${money(income)} جنيه</h2><div class="mu">${incomeRows.length} عملية مدفوعة</div></div>
