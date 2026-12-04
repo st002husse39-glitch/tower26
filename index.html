@@ -1641,9 +1641,9 @@ vDues=function(){
     <div class="fund-metrics">
       <div class="fund-metric"><div class="mu label">رسوم مدفوعة</div><b class="ok">${money2(paidByUnit)}</b><div class="mu unit">جنيه</div></div>
       <div class="fund-metric"><div class="mu label">حصة المصروفات المعتمدة</div><b class="bad">${summaryOk?money2(expenseShare):'غير متاح'}</b><div class="mu unit">${summaryOk?'جنيه':''}</div></div>
-      <div class="fund-metric"><div class="mu label">صافي المساهمة الدفتري</div><b class="${netContribution<0?'bad':'ok'}">${summaryOk?money2(netContribution):'غير متاح'}</b><div class="mu unit">${summaryOk?'جنيه':''}</div></div>
+      <div class="fund-metric"><div class="mu label">صافي المساهمة الدفتري (بدون الكالون)</div><b class="${netContribution<0?'bad':'ok'}">${summaryOk?money2(netContribution):'غير متاح'}</b><div class="mu unit">${summaryOk?'جنيه':''}</div></div>
     </div>
-    <div class="mu" style="margin-top:10px">حصة الوحدة = إجمالي المصروفات المعتمدة ÷ ${UNITS.length}. الوحدات الشاغرة داخلة في القسمة وتتراكم عليها حصتها للتحصيل عند إسكانها. هذا رصيد دفتري تقديري وليس مبلغًا نقديًا مخصصًا أو مستحقًا للاسترداد تلقائيًا. الرسوم غير المسددة تظهر منفصلة أعلاه.</div>
+    <div class="mu" style="margin-top:10px">حصة الوحدة = إجمالي المصروفات المعتمدة ÷ ${UNITS.length}. الوحدات الشاغرة داخلة في القسمة وتتراكم عليها حصتها للتحصيل عند إسكانها. الرقم يخص رسوم صندوق العمارة فقط، ولا يشمل مدفوعات الكالون الإلكتروني ولا مصروفاته. هذا رصيد دفتري تقديري وليس مبلغًا نقديًا مخصصًا أو مستحقًا للاسترداد تلقائيًا. الرسوم غير المسددة تظهر منفصلة أعلاه.</div>
     ${S.cashSummaryError?`<div class="bad">تعذر قراءة ملخص المصروفات (${esc(S.cashSummaryError)}). يلزم السماح للسكان بقراءة المستند settings/cashSummary في قواعد Firestore.</div>`:''}
     <div class="mu">آخر تحديث لملخص المصروفات: ${S.cashSummary.updatedAt?new Date(S.cashSummary.updatedAt).toLocaleString('ar-EG'):'لم يُسجل بعد'}</div>
   `;
@@ -1654,8 +1654,10 @@ vDues=function(){
     .filter(x=>x.unit===me.unit&&x.status!=='cancelled')
     .sort((a,b)=>(a.ts||0)-(b.ts||0));
 
+  const _n=new Date(),curMonth=_n.getFullYear()+'-'+String(_n.getMonth()+1).padStart(2,'0');
+  const isAdvance=x=>x.status==='unpaid'&&String(x.month||'')>curMonth;
   const monthlyOwe=S.dues
-    .filter(x=>x.status==='unpaid')
+    .filter(x=>x.status==='unpaid'&&!isAdvance(x))
     .reduce((sum,x)=>sum+(+x.amount||0),0);
 
   const projectOwe=projectOrders
@@ -1680,6 +1682,12 @@ vDues=function(){
     const due=S.dues.find(x=>
       x.desc&&firstSpan.textContent.trim().startsWith(x.month+' ')
     );
+
+    const advDue=S.dues.find(x=>firstSpan.textContent.trim().startsWith(x.month+' '));
+    if(advDue&&isAdvance(advDue)){
+      const lbl=row.querySelector('b');
+      if(lbl){lbl.textContent='دفع مقدم (اختياري)';lbl.className='mu'}
+    }
 
     if(due){
       const description=document.createElement('div');
