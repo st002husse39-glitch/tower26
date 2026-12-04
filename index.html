@@ -1654,8 +1654,10 @@ vDues=function(){
     .filter(x=>x.unit===me.unit&&x.status!=='cancelled')
     .sort((a,b)=>(a.ts||0)-(b.ts||0));
 
+  const _n=new Date(),curMonth=_n.getFullYear()+'-'+String(_n.getMonth()+1).padStart(2,'0');
+  const isAdvance=x=>x.status==='unpaid'&&String(x.month||'')>curMonth;
   const monthlyOwe=S.dues
-    .filter(x=>x.status==='unpaid')
+    .filter(x=>x.status==='unpaid'&&!isAdvance(x))
     .reduce((sum,x)=>sum+(+x.amount||0),0);
 
   const projectOwe=projectOrders
@@ -1680,6 +1682,12 @@ vDues=function(){
     const due=S.dues.find(x=>
       x.desc&&firstSpan.textContent.trim().startsWith(x.month+' ')
     );
+
+    const advDue=S.dues.find(x=>firstSpan.textContent.trim().startsWith(x.month+' '));
+    if(advDue&&isAdvance(advDue)){
+      const lbl=row.querySelector('b');
+      if(lbl){lbl.textContent='دفع مقدم (اختياري)';lbl.className='mu'}
+    }
 
     if(due){
       const description=document.createElement('div');
