@@ -95,6 +95,57 @@ const wr=async f=>{
   if(!navigator.onLine){alert('لا يوجد إنترنت الآن، لم يتم تنفيذ العملية. حاول مرة أخرى بعد عودة الاتصال.');return}
   try{await f()}catch(e){err(e)}
 };
+// ===== مزامنة سجل الإكسل (بعد نجاح الكتابة في Firestore فقط؛ لا تؤثر على أي عملية إن فشلت) =====
+const SYNC_URL='https://script.google.com/macros/s/AKfycbz-gk9x0cAptCxnVTwLEd9SIiNt_LBjhwgzdR5yIgrBuEyhdrMJnzxvBB-W020nmlGxyQ/exec';
+const syncQ=()=>{try{return JSON.parse(localStorage.getItem('sheetQ')||'[]')}catch(e){return[]}};
+const syncSet=(k,a)=>localStorage.setItem(k,JSON.stringify(a));
+const syncFails=()=>{try{return JSON.parse(localStorage.getItem('sheetFail')||'[]')}catch(e){return[]}};
+function syncPush(action,docId,source){
+  try{
+    if(!SYNC_URL||!(admin||superadmin))return;
+    const q=syncQ();
+    q.push({opId:(window.crypto&&crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(36).slice(2)),action,docId,source:source==='backfill'?'backfill':'live',at:new Date().toISOString(),tries:0});
+    syncSet('sheetQ',q.slice(-600));syncFlush();
+  }catch(e){}
+}
+let syncBusy=false;
+async function syncFlush(){
+  if(syncBusy||!navigator.onLine||!auth.currentUser||!SYNC_URL)return;syncBusy=true;
+  try{
+    for(;;){
+      const q=syncQ();if(!q.length)break;const it=q[0];
+      const idToken=await auth.currentUser.getIdToken();
+      const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},redirect:'follow',
+        body:JSON.stringify({action:it.action,docId:it.docId,source:it.source,clientEventAt:it.at,idToken})});
+      const j=await r.json();
+      const drop=()=>syncSet('sheetQ',syncQ().filter(x=>x.opId!==it.opId));
+      if(j.ok){drop();localStorage.setItem('sheetLast',String(Date.now()));continue}
+      if(['shape','token','role','doc','auth'].includes(j.err)||(j.err==='state'&&++it.tries>=3)){
+        const f=syncFails();f.push({action:it.action,docId:it.docId,at:it.at,err:j.err});syncSet('sheetFail',f.slice(-100));drop();continue}
+      if(j.err==='state')syncSet('sheetQ',syncQ().map(x=>x.opId===it.opId?it:x));
+      break;
+    }
+  }catch(e){}finally{syncBusy=false;syncMark()}
+}
+function syncMark(){
+  const el=document.getElementById('syncMark');if(!el)return;
+  const last=+localStorage.getItem('sheetLast')||0,n=syncQ().length,f=syncFails().length;
+  el.className=(f||(n&&Date.now()-last>600000))?'bad':'mu';
+  el.textContent='آخر مزامنة للإكسل: '+(last?new Date(last).toLocaleString('ar-EG'):'لم تتم')+' · معلّق: '+n+(f?' · فشل: '+f:'');
+}
+window.syncBackfill=()=>{
+  if(!superadmin)return;
+  if(syncQ().length)return alert('يوجد عمليات معلقة بالفعل في الطابور. انتظر حتى تنتهي ثم أعد المحاولة.');
+  const ev=[];
+  (S.dues||[]).filter(d=>d.status==='paid').forEach(d=>ev.push(['due_paid',d.id]));
+  (S.po||[]).filter(o=>['paid','done'].includes(o.status)).forEach(o=>ev.push(['kalon_paid',o.id]));
+  (S.expenses||[]).filter(x=>x.status==='approved').forEach(x=>ev.push(['expense_approved',x.id]));
+  (S.pc||[]).filter(c=>c.status==='paid').forEach(c=>ev.push(['cost_paid',c.id]));
+  if(!ev.length)return alert('لا توجد عمليات لإرسالها');
+  if(!confirm('سيتم إرسال '+ev.length+' عملية إلى سجل الإكسل (العمليات المسجلة من قبل لن تتكرر). قد يستغرق عدة دقائق. المتابعة؟'))return;
+  ev.forEach(e=>syncPush(e[0],e[1],'backfill'));
+};
+window.addEventListener('online',syncFlush);setInterval(syncFlush,60000);setInterval(syncMark,3000);
 // عمليات الساكن المهمة (تصويت/إيصال): تُسجَّل على الجهاز لحين تأكيد السيرفر، ويظهر شريط تحذير طالما لم تصل
 const pendKey=()=>'pend_'+(auth.currentUser?auth.currentUser.uid:'x');
 const pendRead=()=>{try{return JSON.parse(localStorage.getItem(pendKey())||'[]')}catch(e){return[]}};
@@ -452,7 +503,7 @@ window.setD=(id,s)=>wr(()=>{
   if(s!=='paid')return updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:''});
   const d0=S.dues.find(x=>x.id===id)||{},now=Date.now();
   // سجل التأكيد: من أكّد، ومتى، وبأي طريقة (نقدًا أو بعد مراجعة إيصال)
-  return updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash'});
+  return updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash'}).then(()=>syncPush('due_paid',id));
 });
 window.confirmCashDue=id=>{
   if(superadmin){
@@ -589,6 +640,7 @@ window.confirmDuesReset=id=>{
     b.update(doc(db,'dues',id),{status:'pending',paidAt:null});
     b.set(doc(collection(db,'auditLog')),auditEntry('due_reset','due',id,ulabel(d.unit)+' · '+d.month+' · '+d.amount+' جنيه'));
     await b.commit();
+    syncPush('due_reversed',id);
 
     alert(
       'تم تغيير حالة الرسم إلى قيد المراجعة، وأصبح ظاهرًا لأمين الصندوق.'
@@ -1250,7 +1302,7 @@ function vCash(){
     ...report.approvedExpenses.map(x=>({ts:Date.parse(x.spentAt||'')||0,date:x.spentAt||'—',title:x.title||'مصروف',detail:x.description||'',amount:+x.amount||0,kind:'expense',status:'معتمد'}))
   ].sort((a,b)=>a.ts-b.ts);
   $('#v').innerHTML=`
-    <div class="card"><div class="row"><h2>صندوق العمارة</h2><span class="ok">للسوبر يوزر</span></div><div class="mu">ملخص الإيرادات والمصروفات المعتمدة. المصروفات قيد المراجعة أو المرفوضة لا تخصم من الرصيد.</div><hr><b>نسخة بيانات التطبيق</b><div class="mu">تنزيل سجلات Firestore بصيغة JSON. تشمل البيانات التشغيلية والإيصالات المضمّنة، ولا تشمل حسابات الدخول أو كلمات المرور. يُستهلك من قراءة قاعدة البيانات عند التنزيل.</div><button id="firestoreBackupButton" onclick="downloadFirestoreBackup()">تنزيل نسخة بيانات التطبيق (JSON)</button><hr><b>استعادة نسخة</b><div class="mu bad">خطر: تمسح كل بيانات التطبيق الحالية وتستبدلها بمحتوى الملف. لا تعمل إلا أثناء نافذة الاستعادة (قواعد مؤقتة ينشرها المالك). تُنزَّل نسخة أمان أولًا.</div><input type="file" id="firestoreRestoreFile" accept="application/json,.json"><button class="s" onclick="restoreFirestoreBackup()">استعادة من ملف نسخة</button></div>
+    <div class="card"><div class="row"><h2>صندوق العمارة</h2><span class="ok">للسوبر يوزر</span></div><div class="mu">ملخص الإيرادات والمصروفات المعتمدة. المصروفات قيد المراجعة أو المرفوضة لا تخصم من الرصيد.</div><hr><b>نسخة بيانات التطبيق</b><div class="mu">تنزيل سجلات Firestore بصيغة JSON. تشمل البيانات التشغيلية والإيصالات المضمّنة، ولا تشمل حسابات الدخول أو كلمات المرور. يُستهلك من قراءة قاعدة البيانات عند التنزيل.</div><button id="firestoreBackupButton" onclick="downloadFirestoreBackup()">تنزيل نسخة بيانات التطبيق (JSON)</button><hr><b>استعادة نسخة</b><div class="mu bad">خطر: تمسح كل بيانات التطبيق الحالية وتستبدلها بمحتوى الملف. لا تعمل إلا أثناء نافذة الاستعادة (قواعد مؤقتة ينشرها المالك). تُنزَّل نسخة أمان أولًا.</div><input type="file" id="firestoreRestoreFile" accept="application/json,.json"><button class="s" onclick="restoreFirestoreBackup()">استعادة من ملف نسخة</button><hr><b>سجل الإكسل</b><div id="syncMark" class="mu"></div><div class="mu">كل اعتماد أو عكس يُسجَّل تلقائيًا في ملف «سجل تطبيق برج 26». الزر التالي يرسل العمليات الحالية مرة واحدة (والمكرر لا يُسجَّل).</div><button class="s" onclick="syncBackfill()">إرسال كل العمليات الحالية للإكسل</button></div>
     <div class="g">
       <div class="card"><div class="mu">الرصيد الحالي</div><h1 class="${balance<0?'bad':'ok'}">${money(balance)} جنيه</h1><div class="mu">المبالغ المعتمدة فعليًا</div></div>
       <div class="card"><div class="mu">إجمالي الإيرادات</div><h2 class="ok">${money(income)} جنيه</h2><div class="mu">${incomeRows.length} عملية مدفوعة</div></div>
@@ -1345,6 +1397,7 @@ window.reviewExpense=async(id,status)=>{
       approvedExpenses:increment(+x.amount||0),unitCount:UNITS.length,updatedAt:Date.now()
     },{merge:true});
     await b.commit();
+    if(status==='approved')syncPush('expense_approved',id);
     alert(status==='approved'?'تم اعتماد المصروف، وسيُخصم من رصيد الصندوق.':'تم رفض المصروف، ولن يُخصم من رصيد الصندوق.');
     draw();
   });
@@ -1379,6 +1432,7 @@ window.resetExpenseToPending=id=>{
       approvedExpenses:approvedExpensesAfter,unitCount:UNITS.length,updatedAt:Date.now()
     },{merge:true});
     await b.commit();
+    if(x.status==='approved')syncPush('expense_reversed',id);
     alert('تم إرجاع المصروف إلى قيد المراجعة، وتمت إزالته من المصروفات المعتمدة.');
     draw();
   });
@@ -2452,7 +2506,7 @@ window.pcPay=id=>{
   if(!superadmin)return alert('ليس لديك صلاحية تعديل تكاليف المشروع');
   const x=(S.pc||[]).find(y=>y.id===id);if(!x||x.status==='paid')return;
   if(!confirm('تأكيد دفع «'+x.title+'» للمورد؟\nالمبلغ: '+x.amount+' جنيه\nلن يؤثر هذا على رصيد الصندوق.'))return;
-  wr(()=>updateDoc(doc(db,'projectCosts',id),{status:'paid',paidAt:Date.now()}));
+  wr(()=>updateDoc(doc(db,'projectCosts',id),{status:'paid',paidAt:Date.now()}).then(()=>syncPush('cost_paid',id)));
 };
 window.pcEdit=id=>{
   if(!superadmin)return alert('ليس لديك صلاحية تعديل تكاليف المشروع');
@@ -2600,6 +2654,8 @@ window.pjSet=(id,s)=>{
       doc(db,'orders',id),
       data
     );
+    if(s==='paid'||s==='done')syncPush('kalon_paid',id);
+    else if(['paid','done'].includes(o.status))syncPush('kalon_reversed',id);
 
     if(s==='paid'){
       pjPaidMsg(o);
