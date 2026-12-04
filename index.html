@@ -981,13 +981,6 @@ function filteredExpenses(list){
 window.applyExpenseFilters=()=>{expenseStatusFilter=$('#expenseStatusFilter').value;expenseMonthFilter=$('#expenseMonthFilter').value;draw()};
 window.clearExpenseFilters=()=>{expenseStatusFilter='all';expenseMonthFilter='all';draw()};
 
-window.rebuildCashSummary=()=>{
-  if(!superadmin)return alert('هذه العملية متاحة للسوبر يوزر فقط');
-  if(!ready.expenses)return alert('انتظر حتى يكتمل تحميل سجلات المصروفات ثم أعد المحاولة');
-  const total=S.expenses.filter(x=>x.status==='approved').reduce((s,x)=>s+(+x.amount||0),0);
-  if(!confirm('سيُعاد حساب إجمالي المصروفات المعتمدة من سجلات الصندوق الحالية. هذه العملية مفيدة بعد حذف بيانات الاختبار أو عند مراجعة الإجمالي.\n\nالإجمالي الحالي: '+money2(total)+' جنيه\n\nهل تريد المتابعة؟'))return;
-  wr(async()=>{await setDoc(doc(db,'settings','cashSummary'),{approvedExpenses:total,unitCount:UNITS.length,updatedAt:Date.now()},{merge:true});alert('تمت مزامنة إجمالي المصروفات المعتمدة.');});
-};
 
 /*RESTORE-CORE-START*/
 const BK_COLLS=['users','announcements','dues','projects','orders','expenses','requests','polls','votes','pollFeedback','projectCosts'];
@@ -1064,6 +1057,8 @@ async function bkCommitChunks(db,F,ops,onProgress,label){
   await flush();
 }
 // يمسح مجموعات التطبيق ثم يكتب محتوى النسخة. keepUid: مستند المستخدم الحالي لا يُحذف أثناء المسح (يُستبدل فقط لو موجود في النسخة)
+// إجمالي المصروفات المعتمدة يُحسب من المصروفات المسترجعة نفسها وليس من القيمة المحفوظة في النسخة
+function bkCashTotal(b){return b.collections.expenses.reduce((t,e)=>t+(e.data&&e.data.status==='approved'?(+e.data.amount||0):0),0)}
 async function bkRestore(db,F,b,keepUid,onProgress){
   const report={deleted:{},written:{}};
   for(const name of BK_COLLS){
@@ -1073,6 +1068,7 @@ async function bkRestore(db,F,b,keepUid,onProgress){
     report.deleted[name]=ops.length;
   }
   for(const id of BK_SETTINGS){
+    if(id==='cashSummary')continue;
     const ref=F.doc(db,'settings',id);
     if(b.settings[id])await bkCommitChunks(db,F,[{ref,data:bkDecode(b.settings[id],F)}],onProgress,'إعدادات '+id);
     else{const s=await F.getDoc(ref);if(s.exists())await bkCommitChunks(db,F,[{ref}],onProgress,'مسح إعداد '+id)}
@@ -1082,6 +1078,8 @@ async function bkRestore(db,F,b,keepUid,onProgress){
     await bkCommitChunks(db,F,ops,onProgress,'كتابة '+name);
     report.written[name]=ops.length;
   }
+  report.cashTotal=bkCashTotal(b);
+  await bkCommitChunks(db,F,[{ref:F.doc(db,'settings','cashSummary'),data:{approvedExpenses:report.cashTotal,unitCount:UNITS.length,updatedAt:Date.now()}}],onProgress,'إجمالي المصروفات المعتمدة');
   return report;
 }
 // يقرأ كل شيء بعد الاستعادة ويقارن كل مستند بالنسخة حرفيًا
@@ -1096,6 +1094,7 @@ async function bkVerify(db,F,b,keepUid){
   }
   for(const id of BK_SETTINGS){
     const s=await F.getDoc(F.doc(db,'settings',id));
+    if(id==='cashSummary'){checked++;const t=bkCashTotal(b);if(!s.exists())problems.push('settings/cashSummary مفقود');else if((+s.data().approvedExpenses||0)!==t)problems.push('settings/cashSummary الإجمالي لا يطابق المصروفات');continue}
     const want=b.settings[id];
     if(want){checked++;if(!s.exists())problems.push('settings/'+id+' مفقود');else if(bkStable(bkEncode(s.data()))!==bkStable(want))problems.push('settings/'+id+' مختلف')}
     else if(s.exists())problems.push('settings/'+id+' زائد');
@@ -1251,7 +1250,7 @@ function vCash(){
     ...report.approvedExpenses.map(x=>({ts:Date.parse(x.spentAt||'')||0,date:x.spentAt||'—',title:x.title||'مصروف',detail:x.description||'',amount:+x.amount||0,kind:'expense',status:'معتمد'}))
   ].sort((a,b)=>a.ts-b.ts);
   $('#v').innerHTML=`
-    <div class="card"><div class="row"><h2>صندوق العمارة</h2><span class="ok">للسوبر يوزر</span></div><div class="mu">ملخص الإيرادات والمصروفات المعتمدة. المصروفات قيد المراجعة أو المرفوضة لا تخصم من الرصيد.</div><button class="s" onclick="rebuildCashSummary()">إعادة مزامنة إجمالي المصروفات المعتمدة</button><hr><b>نسخة بيانات التطبيق</b><div class="mu">تنزيل سجلات Firestore بصيغة JSON. تشمل البيانات التشغيلية والإيصالات المضمّنة، ولا تشمل حسابات الدخول أو كلمات المرور. يُستهلك من قراءة قاعدة البيانات عند التنزيل.</div><button id="firestoreBackupButton" onclick="downloadFirestoreBackup()">تنزيل نسخة بيانات التطبيق (JSON)</button><hr><b>استعادة نسخة</b><div class="mu bad">خطر: تمسح كل بيانات التطبيق الحالية وتستبدلها بمحتوى الملف. لا تعمل إلا أثناء نافذة الاستعادة (قواعد مؤقتة ينشرها المالك). تُنزَّل نسخة أمان أولًا.</div><input type="file" id="firestoreRestoreFile" accept="application/json,.json"><button class="s" onclick="restoreFirestoreBackup()">استعادة من ملف نسخة</button></div>
+    <div class="card"><div class="row"><h2>صندوق العمارة</h2><span class="ok">للسوبر يوزر</span></div><div class="mu">ملخص الإيرادات والمصروفات المعتمدة. المصروفات قيد المراجعة أو المرفوضة لا تخصم من الرصيد.</div><hr><b>نسخة بيانات التطبيق</b><div class="mu">تنزيل سجلات Firestore بصيغة JSON. تشمل البيانات التشغيلية والإيصالات المضمّنة، ولا تشمل حسابات الدخول أو كلمات المرور. يُستهلك من قراءة قاعدة البيانات عند التنزيل.</div><button id="firestoreBackupButton" onclick="downloadFirestoreBackup()">تنزيل نسخة بيانات التطبيق (JSON)</button><hr><b>استعادة نسخة</b><div class="mu bad">خطر: تمسح كل بيانات التطبيق الحالية وتستبدلها بمحتوى الملف. لا تعمل إلا أثناء نافذة الاستعادة (قواعد مؤقتة ينشرها المالك). تُنزَّل نسخة أمان أولًا.</div><input type="file" id="firestoreRestoreFile" accept="application/json,.json"><button class="s" onclick="restoreFirestoreBackup()">استعادة من ملف نسخة</button></div>
     <div class="g">
       <div class="card"><div class="mu">الرصيد الحالي</div><h1 class="${balance<0?'bad':'ok'}">${money(balance)} جنيه</h1><div class="mu">المبالغ المعتمدة فعليًا</div></div>
       <div class="card"><div class="mu">إجمالي الإيرادات</div><h2 class="ok">${money(income)} جنيه</h2><div class="mu">${incomeRows.length} عملية مدفوعة</div></div>
@@ -1646,7 +1645,6 @@ vDues=function(){
     </div>
     <div class="mu" style="margin-top:10px">حصة الوحدة = إجمالي المصروفات المعتمدة ÷ ${UNITS.length}. الوحدات الشاغرة داخلة في القسمة وتتراكم عليها حصتها للتحصيل عند إسكانها. هذا رصيد دفتري تقديري وليس مبلغًا نقديًا مخصصًا أو مستحقًا للاسترداد تلقائيًا. الرسوم غير المسددة تظهر منفصلة أعلاه.</div>
     ${S.cashSummaryError?`<div class="bad">تعذر قراءة ملخص المصروفات (${esc(S.cashSummaryError)}). يلزم السماح للسكان بقراءة المستند settings/cashSummary في قواعد Firestore.</div>`:''}
-    ${!S.cashSummaryError&&!S.cashSummary.updatedAt?`<div class="mu">لم تتم مزامنة ملخص المصروفات بعد. افتح «الصندوق» بحساب السوبر أدمن واضغط «إعادة مزامنة إجمالي المصروفات المعتمدة».</div>`:''}
     <div class="mu">آخر تحديث لملخص المصروفات: ${S.cashSummary.updatedAt?new Date(S.cashSummary.updatedAt).toLocaleString('ar-EG'):'لم يُسجل بعد'}</div>
   `;
   const dueSummary=document.querySelector('#v .card');
