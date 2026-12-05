@@ -64,7 +64,7 @@ table.rt td[data-label]::before,table.pjt td[data-label]::before{content:attr(da
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword,updatePassword,EmailAuthProvider,reauthenticateWithCredential} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,orderBy,limit,startAfter,arrayUnion,increment,Timestamp,initializeFirestore,persistentLocalCache,persistentMultipleTabManager,terminate,clearIndexedDbPersistence,waitForPendingWrites,getDocFromServer,arrayRemove} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import {getMessaging,getToken} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
+import {getMessaging,getToken,onMessage} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
 const CFG={apiKey:"AIzaSyAR1WLDgsyxZmClQhXwWzyhk-YJDQvCV3Q",authDomain:"safwa-towers-b26.firebaseapp.com",projectId:"safwa-towers-b26",storageBucket:"safwa-towers-b26.firebasestorage.app",messagingSenderId:"39177856586",appId:"1:39177856586:web:40a41d72bc0947caa128b3"};
 const VAPID_KEY="BL7RoKmNRdlREvNVKrt2ydq4lSA-JbOTtoCr1PKHoSk-4pHPqL0FHL4U9QzPDt_FGxM9nZFuUjRt3eCdvh9ER1o";
@@ -248,6 +248,7 @@ function shrinkImage(im,maxDim,startQ,targetChars){
 }
 
 function notify(t,b){try{if(Notification.permission==='granted')new Notification(t,{body:b})}catch(e){}}
+try{onMessage(getMessaging(app0),p=>{const n=(p&&p.notification)||{};notify(n.title||'برج 26',n.body||'')})}catch(e){console.warn('fg msg',e&&e.code)}
 let feedUnsubs=[],loadedFeeds=new Set(),duesAll=false,duesStops={},lvStops={};
 let receiptCleanupMonthInFlight='';
 function monthsBefore(ts,months){
@@ -402,7 +403,7 @@ admin=superadmin;
 });
 function loginView(){root.innerHTML=`<h1>🏢 برج 26 — أبراج الصفوة</h1><div class="card"><input id="u" placeholder="اسم المستخدم" autocapitalize="none" autocomplete="username"><input id="p" type="password" placeholder="كلمة المرور" autocomplete="current-password"><button onclick="login()">دخول</button><div id="e" class="bad"></div></div>`}
 window.login=async()=>{try{await signInWithEmailAndPassword(auth,$('#u').value.trim().toLowerCase()+DOMAIN,$('#p').value)}catch(e){$('#e').textContent='بيانات الدخول غير صحيحة'}};
-window.out=async()=>{try{await dropPushToken()}catch(e){}try{await signOut(auth)}catch(e){}try{await terminate(db);await clearIndexedDbPersistence(db)}catch(e){console.warn('cache clear',e&&e.code)}location.reload()};
+window.out=async()=>{try{await signOut(auth)}catch(e){}try{await terminate(db);await clearIndexedDbPersistence(db)}catch(e){console.warn('cache clear',e&&e.code)}location.reload()};
 
 function draw(){
   if(!me)return;
