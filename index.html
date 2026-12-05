@@ -417,8 +417,8 @@ admin=superadmin;
   },()=>{}));
 });
 function loginView(){root.innerHTML=`<div class="lg"><div class="lg-top"><img class="lg-logo" src="logo.png" alt="برج 26"></div><div class="lg-mid"><div class="lg-card"><label class="lg-lbl" for="u">اسم المستخدم</label><input class="lg-in" id="u" placeholder="مثال: sherif.tayseer" autocapitalize="none" autocomplete="username"><label class="lg-lbl" for="p">كلمة المرور</label><input class="lg-in" id="p" type="password" placeholder="••••••••" autocomplete="current-password"><div id="e" class="bad lg-err"></div><button class="lg-btn" onclick="login()">دخول</button></div></div><div class="lg-foot">نسيت كلمة المرور؟ <b>تواصل مع إدارة البرج</b></div></div>`}
-window.login=async()=>{try{if(!sessionStorage.getItem('t26welc')){const a=document.getElementById('welc');if(a){a.currentTime=0;a.volume=.75;a.play().catch(()=>{})}sessionStorage.setItem('t26welc','1')}}catch(e){}try{await signInWithEmailAndPassword(auth,$('#u').value.trim().toLowerCase()+DOMAIN,$('#p').value)}catch(e){$('#e').textContent='بيانات الدخول غير صحيحة'}};
-window.out=async()=>{try{await signOut(auth)}catch(e){}try{await terminate(db);await clearIndexedDbPersistence(db)}catch(e){console.warn('cache clear',e&&e.code)}location.reload()};
+window.login=async()=>{try{const a=document.getElementById('welc');if(a&&!a.dataset.primed){a.volume=0;const p=a.play();if(p&&p.catch)p.catch(()=>{});a.pause();a.currentTime=0;a.volume=.75;a.dataset.primed='1'}}catch(e){}try{await signInWithEmailAndPassword(auth,$('#u').value.trim().toLowerCase()+DOMAIN,$('#p').value);try{if(!sessionStorage.getItem('t26welc')){const a=document.getElementById('welc');if(a){a.currentTime=0;a.volume=.75;const p=a.play();if(p&&p.then){p.then(()=>sessionStorage.setItem('t26welc','1')).catch(()=>{})}else{sessionStorage.setItem('t26welc','1')}}}}catch(e){}}catch(e){$('#e').textContent='بيانات الدخول غير صحيحة'}};
+window.out=async()=>{try{sessionStorage.removeItem('t26welc')}catch(e){}try{await signOut(auth)}catch(e){}try{await terminate(db);await clearIndexedDbPersistence(db)}catch(e){console.warn('cache clear',e&&e.code)}location.reload()};
 
 function draw(){
   if(!me)return;
