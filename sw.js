@@ -11,15 +11,9 @@ firebase.initializeApp({
 });
 const messaging = firebase.messaging();
 messaging.onBackgroundMessage(function (payload) {
-  const n = (payload && payload.notification) || {};
-  const d = (payload && payload.data) || {};
-  return self.registration.showNotification(n.title || d.title || 'برج 26', {
-    body: n.body || d.body || '',
-    tag: d.tag || n.tag || 'tower26',
-    dir: 'rtl',
-    lang: 'ar',
-    data: { link: (payload && payload.fcmOptions && payload.fcmOptions.link) || '/' }
-  });
+  // الإشعار بيظهر تلقائيًا من webpush.notification في الرسالة.
+  // ممنوع showNotification هنا: بيخلي نفس الدفع يظهر إشعارين.
+  return;
 });
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
