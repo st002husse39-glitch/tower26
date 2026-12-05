@@ -63,13 +63,14 @@ table.rt td[data-label]::before,table.pjt td[data-label]::before{content:attr(da
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword,updatePassword,EmailAuthProvider,reauthenticateWithCredential} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,orderBy,limit,startAfter,arrayUnion,increment,Timestamp,initializeFirestore,persistentLocalCache,persistentMultipleTabManager,terminate,clearIndexedDbPersistence,waitForPendingWrites,getDocFromServer} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,orderBy,limit,startAfter,arrayUnion,increment,Timestamp,initializeFirestore,persistentLocalCache,persistentMultipleTabManager,terminate,clearIndexedDbPersistence,waitForPendingWrites,getDocFromServer,arrayRemove} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {getMessaging,getToken} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
 const CFG={apiKey:"AIzaSyAR1WLDgsyxZmClQhXwWzyhk-YJDQvCV3Q",authDomain:"safwa-towers-b26.firebaseapp.com",projectId:"safwa-towers-b26",storageBucket:"safwa-towers-b26.firebasestorage.app",messagingSenderId:"39177856586",appId:"1:39177856586:web:40a41d72bc0947caa128b3"};
-const VAPID_KEY="";
+const VAPID_KEY="BL7RoKmNRdlREvNVKrt2ydq4lSA-JbOTtoCr1PKHoSk-4pHPqL0FHL4U9QzPDt_FGxM9nZFuUjRt3eCdvh9ER1o";
 const ADMIN_EMAIL="admin@burg26.local";
 const DOMAIN="@burg26.local";
+const NOTIFY_URL="https://script.google.com/macros/s/AKfycbyav0zaCFaS--W-1Rmyy_fWEsqwTtwYgn4BXNhIsPrq7jTYl1Imv6AMUSbNxMMTHBv7/exec";
 
 const app0=initializeApp(CFG),auth=getAuth(app0);
 let db;
@@ -89,7 +90,7 @@ const ulabel=id=>(UNITS.find(u=>u.id===id)||{label:id||'—'}).label;
 const ST={unpaid:['غير مدفوع','bad'],pending:['قيد المراجعة','wn'],paid:['مدفوع','ok']};
 const RS={new:'جديد',prog:'قيد التنفيذ',done:'تم'};
 let restoring=false;
-let me=null,admin=false,superadmin=false,tab='ann',M=month0(),duesAddMonth=month0(),S={ann:[],dues:[],req:[],polls:[],votes:[],legacyVotes:[],duesPending:[],pollFeedback:[],myPollFeedback:[],users:[],expenses:[],set:{},cashSummary:{approvedExpenses:0}},unsubs=[],seen=+(localStorage.getItem('seen')||0),ready={};
+let me=null,admin=false,superadmin=false,tab='ann',M=month0(),duesAddMonth=month0(),S={notifs:[],ann:[],dues:[],req:[],polls:[],votes:[],legacyVotes:[],duesPending:[],pollFeedback:[],myPollFeedback:[],users:[],expenses:[],set:{},cashSummary:{approvedExpenses:0}},unsubs=[],seen=+(localStorage.getItem('seen')||0),ready={};
 const err=e=>alert('تعذر تنفيذ العملية: '+(e.code||e.message));
 const wr=async f=>{
   if(!navigator.onLine){alert('لا يوجد إنترنت الآن، لم يتم تنفيذ العملية. حاول مرة أخرى بعد عودة الاتصال.');return}
@@ -146,6 +147,53 @@ window.syncBackfill=()=>{
   ev.forEach(e=>syncPush(e[0],e[1],'backfill'));
 };
 window.addEventListener('online',syncFlush);setInterval(syncFlush,60000);setInterval(syncMark,3000);
+
+// ===== إشعارات فورية (push) + جرس داخل التطبيق =====
+const nq=()=>{try{return JSON.parse(localStorage.getItem('notifyQ')||'[]')}catch(e){return[]}};
+const nqSet=a=>localStorage.setItem('notifyQ',JSON.stringify(a));
+let nBusy=false;
+function pushNotify(event,ref){
+  try{
+    if(!NOTIFY_URL||!auth.currentUser)return;
+    const q=nq();q.push({id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(36).slice(2)),event,ref:ref||'',tries:0,at:Date.now()});
+    nqSet(q.slice(-50));nFlush();
+  }catch(e){}
+}
+async function nFlush(){
+  if(nBusy||!navigator.onLine||!auth.currentUser||!NOTIFY_URL)return;nBusy=true;
+  try{
+    for(;;){
+      const q=nq();if(!q.length)break;const it=q[0];
+      const idToken=await auth.currentUser.getIdToken();
+      const r=await fetch(NOTIFY_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},redirect:'follow',body:JSON.stringify({event:it.event,ref:it.ref,idToken})});
+      const j=await r.json();
+      if(j&&j.ok){nqSet(nq().filter(x=>x.id!==it.id));continue}
+      if(['shape','token','role','doc','auth'].includes(j&&j.err)||++it.tries>=3){nqSet(nq().filter(x=>x.id!==it.id));continue}
+      nqSet(nq().map(x=>x.id===it.id?it:x));break;
+    }
+  }catch(e){}finally{nBusy=false}
+}
+window.addEventListener('online',nFlush);setInterval(nFlush,60000);
+let bellSeen=+(localStorage.getItem('bellSeen')||0);
+window.bellView=()=>{
+  bellSeen=Date.now();localStorage.setItem('bellSeen',String(bellSeen));
+  const list=[...S.notifs].sort((a,b)=>(b.ts||0)-(a.ts||0));
+  const d=document.createElement('div');
+  d.style.cssText='position:fixed;inset:0;background:#000b;z-index:60;display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto';
+  d.innerHTML='<div class="card" style="max-width:520px;width:100%;max-height:85vh;overflow:auto"><div class="row"><b>الإشعارات</b><button class="s" onclick="this.closest(\'div[style]\').remove()">إغلاق</button></div>'+(list.map(x=>'<div class="card"><b>'+esc(x.title||'برج 26')+'</b><div>'+esc(x.body||'')+'</div><div class="mu">'+(x.ts?new Date(x.ts).toLocaleString('ar-EG'):'')+'</div></div>').join('')||'<div class="mu">لا توجد إشعارات</div>')+'</div>';
+  d.onclick=e=>{if(e.target===d)d.remove()};
+  document.body.appendChild(d);
+  draw();
+};
+async function dropPushToken(){
+  try{
+    const t=localStorage.getItem('pushTok');
+    if(t&&auth.currentUser){try{await updateDoc(doc(db,'users',auth.currentUser.uid),{tokens:arrayRemove(t)})}catch(e){}}
+    // لا نحذف التوكن من المتصفح: نشيله من مستند المستخدم فقط ونبقي الاشتراك على الجهاز
+    localStorage.removeItem('pushTok');
+  }catch(e){}
+}
+
 // عمليات الساكن المهمة (تصويت/إيصال): تُسجَّل على الجهاز لحين تأكيد السيرفر، ويظهر شريط تحذير طالما لم تصل
 const pendKey=()=>'pend_'+(auth.currentUser?auth.currentUser.uid:'x');
 const pendRead=()=>{try{return JSON.parse(localStorage.getItem(pendKey())||'[]')}catch(e){return[]}};
@@ -292,6 +340,7 @@ function watchDoc(key,ref){
 function startData(){
   if(restoring)return;
   const c=n=>collection(db,n);
+  if(auth.currentUser)sub('notifs',query(collection(db,'users',auth.currentUser.uid,'notifs'),orderBy('ts','desc'),limit(20)));
   if(tab==='ann'){
     sub('ann',c('announcements'),x=>{if(x.type==='added'&&!admin)notify('📢 '+x.doc.data().title,x.doc.data().body)});
   }else if(tab==='dues'){
@@ -327,6 +376,8 @@ function startData(){
   }
 }
 
+try{navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>{if(/\/fcm\/$/.test(r.scope))r.unregister().catch(()=>{})}))}catch(e){}
+try{navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='t26-resubscribe'){pushRefreshed=false;refreshPushToken()}})}catch(e){}
 onAuthStateChanged(auth,async u=>{
   unsubs.forEach(f=>f());unsubs=[];clearDataFeeds();me=null;pjStop();pjUid=null;pjAdm=null;
   if(!u)return loginView();
@@ -344,20 +395,22 @@ admin=superadmin;
       clearDataFeeds();pjStop();pjUid=null;pjAdm=null;
     }
     me=profile;draw();
+    refreshPushToken();
     if(nextSuper)cleanupOldReceipts(u.uid,profile);
     resumePending();
   },()=>{}));
 });
 function loginView(){root.innerHTML=`<h1>🏢 برج 26 — أبراج الصفوة</h1><div class="card"><input id="u" placeholder="اسم المستخدم" autocapitalize="none" autocomplete="username"><input id="p" type="password" placeholder="كلمة المرور" autocomplete="current-password"><button onclick="login()">دخول</button><div id="e" class="bad"></div></div>`}
 window.login=async()=>{try{await signInWithEmailAndPassword(auth,$('#u').value.trim().toLowerCase()+DOMAIN,$('#p').value)}catch(e){$('#e').textContent='بيانات الدخول غير صحيحة'}};
-window.out=async()=>{try{await signOut(auth)}catch(e){}try{await terminate(db);await clearIndexedDbPersistence(db)}catch(e){console.warn('cache clear',e&&e.code)}location.reload()};
+window.out=async()=>{try{await dropPushToken()}catch(e){}try{await signOut(auth)}catch(e){}try{await terminate(db);await clearIndexedDbPersistence(db)}catch(e){console.warn('cache clear',e&&e.code)}location.reload()};
 
 function draw(){
   if(!me)return;
   startData();
   const nAnn=S.ann.filter(a=>a.ts>seen).length;
+  const nBell=S.notifs.filter(a=>a.ts>bellSeen).length;
   const tabs=admin?[['ann','الإعلانات'],['dues','الرسوم'],['req','الطلبات'],['exp','المصروفات'],...(superadmin?[['cash','الصندوق'],['vote','التصويت']]:[]),['res','السكان'],['me','حسابي']]:[['ann','الإعلانات'],['dues','رسومي'],['req','الصيانة'],['vote','التصويت'],['me','حسابي']];
-  root.innerHTML=`<div class="row"><h1>🏢 برج 26</h1><button class="s" onclick="out()">خروج</button></div><div class="mu">${esc(me.name)} — ${admin?'مدير':ulabel(me.unit)}</div><div id="v"></div><nav>${tabs.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="go('${t[0]}')">${t[1]}${t[0]==='ann'&&nAnn?`<span class="dot">${nAnn}</span>`:''}</button>`).join('')}</nav>`;
+  root.innerHTML=`<div class="row"><h1>🏢 برج 26</h1><span><button class="s" onclick="bellView()">🔔${nBell?`<span class="dot">${nBell}</span>`:''}</button> <button class="s" onclick="out()">خروج</button></span></div><div class="mu">${esc(me.name)} — ${admin?'مدير':ulabel(me.unit)}</div><div id="v"></div><nav>${tabs.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="go('${t[0]}')">${t[1]}${t[0]==='ann'&&nAnn?`<span class="dot">${nAnn}</span>`:''}</button>`).join('')}</nav>`;
   ({ann:vAnn,dues:admin?vDuesA:vDues,req:vReq,exp:vExpenses,cash:vCash,vote:vVote,res:vRes,me:vMe}[tab]||vAnn)();
   pendBar();
 }
@@ -382,7 +435,7 @@ function vAnn(){
   const a=[...S.ann].sort((x,y)=>y.ts-x.ts);
   $('#v').innerHTML=(superadmin?`<div class="card"><input id="t" placeholder="عنوان الإعلان"><textarea id="b" rows="3" placeholder="النص"></textarea><button onclick="addAnn()">نشر</button></div>`:'')+'<h2>الإعلانات</h2>'+(a.map(x=>`<div class="card"><div class="row"><b>${esc(x.title)}</b>${superadmin?`<button class="d" onclick="del('announcements','${x.id}')">حذف</button>`:''}</div><div>${esc(x.body).replace(/\n/g,'<br>')}</div><div class="mu">${esc(x.date)}</div></div>`).join('')||'<div class="mu">لا توجد إعلانات</div>');
 }
-window.addAnn=()=>{const t=$('#t').value.trim();if(t)wr(()=>setDoc(doc(db,'announcements',uidg()),{title:t,body:$('#b').value,date:today(),ts:Date.now()}))};
+window.addAnn=()=>{const t=$('#t').value.trim();if(t)wr(async()=>{const id=uidg();await setDoc(doc(db,'announcements',id),{title:t,body:$('#b').value,date:today(),ts:Date.now()});pushNotify('announce_new',id)})};
 
 function vDues(){
   const d=[...S.dues].sort((a,b)=>b.month.localeCompare(a.month)),owe=d.filter(x=>x.status==='unpaid').reduce((s,x)=>s+(+x.amount||0),0);
@@ -393,7 +446,7 @@ window.pick=id=>{pid=id;const f=$('#f');f.value='';f.onchange=()=>f.files[0]&&up
 function upload(file){
   const im=new Image();im.onload=()=>{
     const r=shrinkImage(im,900,.6,120000);if(r.length>800000)return alert('الصورة كبيرة، جرّب صورة أخرى');
-    const did=pid;wr(async()=>{if(await tracked({k:'due',id:did},()=>updateDoc(doc(db,'dues',did),{status:'pending',receipt:r,note:''})))alert('تم رفع الإيصال وسيُراجع قريبًا')})};
+    const did=pid;wr(async()=>{if(await tracked({k:'due',id:did},()=>updateDoc(doc(db,'dues',did),{status:'pending',receipt:r,note:''}))){pushNotify('due_paid',did);alert('تم رفع الإيصال وسيُراجع قريبًا')}})};
   im.src=URL.createObjectURL(file);
 }
 function vDuesA(){
@@ -500,10 +553,10 @@ function auditSection(){
 // طريقة التأكيد للتقارير: فارغة للرسوم القديمة أو غير المدفوعة
 const confirmLabel=x=>x.status==='paid'&&x.confirmMethod?(x.confirmMethod==='cash'?'نقدي':'إيصال'):'';
 window.setD=(id,s)=>wr(()=>{
-  if(s!=='paid')return updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:''});
+  if(s!=='paid')return updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:''}).then(()=>pushNotify('due_review',id));
   const d0=S.dues.find(x=>x.id===id)||{},now=Date.now();
   // سجل التأكيد: من أكّد، ومتى، وبأي طريقة (نقدًا أو بعد مراجعة إيصال)
-  return updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash'}).then(()=>syncPush('due_paid',id));
+  return updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash'}).then(()=>{syncPush('due_paid',id);pushNotify('due_review',id)});
 });
 window.confirmCashDue=id=>{
   if(superadmin){
@@ -661,8 +714,8 @@ function vReq(){
   const r=[...S.req].sort((a,b)=>b.ts-a.ts);
   $('#v').innerHTML=(admin?'':`<div class="card"><input id="t" placeholder="المشكلة (مثال: عطل المصعد)"><textarea id="b" rows="3" placeholder="التفاصيل"></textarea><button onclick="addReq()">إرسال الطلب</button></div>`)+`<h2>${admin?'كل الطلبات':'طلباتي'}</h2>`+(r.map(x=>`<div class="card"><div class="row"><b>${esc(x.title)}</b><span class="mu">${RS[x.status]}</span></div><div>${esc(x.body)}</div><div class="mu">${esc(ulabel(x.unit))} · ${esc(x.date)}</div>${admin?`<select onchange="setR('${x.id}',this.value)">${Object.entries(RS).map(([k,v])=>`<option value="${k}" ${x.status===k?'selected':''}>${v}</option>`).join('')}</select>`:''}</div>`).join('')||'<div class="mu">لا توجد طلبات</div>');
 }
-window.addReq=()=>{const t=$('#t').value.trim();if(t)wr(()=>setDoc(doc(db,'requests',uidg()),{title:t,body:$('#b').value,uid:auth.currentUser.uid,unit:me.unit,status:'new',date:today(),ts:Date.now()}))};
-window.setR=(id,s)=>wr(()=>updateDoc(doc(db,'requests',id),{status:s}));
+window.addReq=()=>{const t=$('#t').value.trim();if(t)wr(async()=>{const id=uidg();await setDoc(doc(db,'requests',id),{title:t,body:$('#b').value,uid:auth.currentUser.uid,unit:me.unit,status:'new',date:today(),ts:Date.now()});pushNotify('request_new',id)})};
+window.setR=(id,s)=>wr(()=>updateDoc(doc(db,'requests',id),{status:s}).then(()=>pushNotify('request_status',id)));
 
 const pollEndMs=p=>p.endsAt&&typeof p.endsAt.toMillis==='function'?p.endsAt.toMillis():null;
 const pollIsActive=p=>p.open===true&&(pollEndMs(p)===null||Date.now()<pollEndMs(p));
@@ -692,7 +745,7 @@ window.addPoll=()=>{
   const options=[...new Set(o)];
   if(!q||options.length<2)return alert('أدخل موضوع التصويت وخيارين مختلفين على الأقل');
   if(!endValue||!Number.isFinite(end.getTime())||end.getTime()<=Date.now())return alert('أدخل موعد إغلاق صحيحًا في المستقبل');
-  wr(()=>setDoc(doc(db,'polls',uidg()),{q,options,open:true,ts:Date.now(),endsAt:Timestamp.fromDate(end),counts:Object.fromEntries(options.map((_,i)=>[String(i),0]))}));
+  wr(async()=>{const id=uidg();await setDoc(doc(db,'polls',id),{q,options,open:true,ts:Date.now(),endsAt:Timestamp.fromDate(end),counts:Object.fromEntries(options.map((_,i)=>[String(i),0]))});pushNotify('poll_new',id)});
 };
 window.savePollEnd=(id)=>{
   if(!superadmin)return alert('تعديل موعد الإغلاق متاح للسوبر أدمن فقط');
@@ -1397,7 +1450,7 @@ window.reviewExpense=async(id,status)=>{
       approvedExpenses:increment(+x.amount||0),unitCount:UNITS.length,updatedAt:Date.now()
     },{merge:true});
     await b.commit();
-    if(status==='approved')syncPush('expense_approved',id);
+    if(status==='approved')syncPush('expense_approved',id);pushNotify('expense_review',id);
     alert(status==='approved'?'تم اعتماد المصروف، وسيُخصم من رصيد الصندوق.':'تم رفض المصروف، ولن يُخصم من رصيد الصندوق.');
     draw();
   });
@@ -1466,7 +1519,9 @@ window.addExpense=()=>{
   wr(async()=>{
     const data={title:title,amount:amount,description:description,spentAt:spentAt,status:'pending',createdBy:auth.currentUser.uid,createdAt:Date.now()};
     if(file)data.receipt=await readExpenseReceipt(file);
-    await setDoc(doc(db,'expenses',uidg()),data);
+    const eid=uidg();
+    await setDoc(doc(db,'expenses',eid),data);
+    pushNotify('expense_new',eid);
     alert('تم تسجيل المصروف وإرساله إلى السوبر يوزر للمراجعة');
     draw();
   });
@@ -1474,12 +1529,39 @@ window.addExpense=()=>{
 
 window.chPw=()=>wr(async()=>{const u=auth.currentUser;if($('#np').value.length<6)return alert('كلمة المرور قصيرة');await reauthenticateWithCredential(u,EmailAuthProvider.credential(u.email,$('#op').value));await updatePassword(u,$('#np').value);alert('تم التغيير')});
 window.enablePush=async()=>{
-  try{if(await Notification.requestPermission()!=='granted')return alert('لم يتم السماح بالإشعارات');
-    if(!VAPID_KEY)return alert('الإشعارات تعمل أثناء فتح التطبيق. الإشعارات الخلفية غير مفعّلة بعد.');
-    const reg=await navigator.serviceWorker.register('firebase-messaging-sw.js');
+  try{
+    if(!('serviceWorker' in navigator)||!('Notification' in window)){return alert('المتصفح لا يدعم الإشعارات');}
+    if(!VAPID_KEY){return alert('الإشعارات الخلفية غير مهيأة');}
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted'){return alert('لم يتم السماح بالإشعارات من المتصفح');}
+    const reg=await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
     const t=await getToken(getMessaging(app0),{vapidKey:VAPID_KEY,serviceWorkerRegistration:reg});
-    await updateDoc(doc(db,'users',auth.currentUser.uid),{tokens:arrayUnion(t)});alert('تم تفعيل الإشعارات ✅')}catch(e){err(e)}
+    if(!t){return alert('تعذر إنشاء توكن الإشعارات');}
+    await updateDoc(doc(db,'users',auth.currentUser.uid),{tokens:arrayUnion(t)});
+    const ack=await Promise.race([waitForPendingWrites(db).then(()=>true).catch(()=>false),new Promise(r=>setTimeout(()=>r(false),12000))]);
+    localStorage.setItem('pushTok',t);
+    if(!ack)return alert('تم إنشاء توكن الإشعارات لكنه لم يصل للسيرفر. تأكد من الاتصال بالإنترنت وأعد المحاولة.');
+    alert('تم تفعيل الإشعارات ✅');
+  }catch(e){err(e)}
 };
+// تجديد التوكن تلقائيًا عند كل فتح للتطبيق (لو الإذن مفعّل) عشان التوكن الميت ما يفضلش متسجل
+let pushRefreshed=false;
+async function refreshPushToken(){
+  try{
+    if(pushRefreshed)return;pushRefreshed=true;
+    if(!('serviceWorker' in navigator)||!('Notification' in window)){return;}
+    if(!auth.currentUser){return;}
+    if(Notification.permission!=='granted'){return;}
+    if(!VAPID_KEY){return;}
+    const reg=await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    const t=await getToken(getMessaging(app0),{vapidKey:VAPID_KEY,serviceWorkerRegistration:reg});
+    if(!t){return;}
+    await updateDoc(doc(db,'users',auth.currentUser.uid),{tokens:arrayUnion(t)});
+    localStorage.setItem('pushTok',t);
+  }catch(e){}
+}
  /* ===== توصيف المبلغ الشهري ===== */
 const _vA2=vDuesA;
 window.duesLoadAll=()=>{duesAll=true;window.duesAllMonths=true;draw()};
@@ -2372,6 +2454,7 @@ window.pjCreate=()=>{
     const bt=writeBatch(db);bt.set(doc(db,'projects',id),p);
     if(p.mandatory)UNITS.filter(u=>p.shops||u.t==='r').forEach(u=>bt.set(doc(db,'orders',id+'_'+u.id),{pid:id,pname:p.name,unit:u.id,kind:'base',items:[{n:p.name+' (الأساسي'+(p.baseDesc?' — '+p.baseDesc:'')+')',p:b,q:1,base:1}],total:b,status:'new',ts:Date.now()}));
     await bt.commit();
+    pushNotify('project_new',id);
     pjF={t:'m',sh:'1',a:[]};
     alert('تم إنشاء المشروع'+(p.mandatory?' وأُنشئت طلبات لكل الوحدات المشمولة':''));
     pjRe();
