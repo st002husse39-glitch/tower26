@@ -3030,5 +3030,71 @@ new MutationObserver(labelTables).observe(document.getElementById('app'),{childL
 labelTables();
 </script>
 <audio id="welc" preload="auto" src="welcome.mp3"></audio>
+
+<style id="instcss">
+#instbar{position:fixed;left:12px;right:12px;bottom:14px;z-index:99999;display:none;background:#1b2026;border:1px solid #3b3427;border-radius:16px;padding:14px 14px 12px;box-shadow:0 10px 28px #00000066;color:#efece4;direction:rtl;font-family:inherit}
+#instbar .it{font-size:14px;font-weight:800;margin:0 0 6px;padding-left:22px}
+#instbar .in{font-size:13px;line-height:1.65;color:#d7d1c3;margin:0 0 10px}
+#instbar .ib{display:block;width:100%;padding:12px;border:0;border-radius:12px;background:linear-gradient(180deg,#f0d59a,#c9a44f);color:#1b1f24;font-weight:800;font-size:15px;cursor:pointer}
+#instbar .ix{position:absolute;top:6px;left:8px;right:auto;width:auto;background:none;border:0;color:#9aa4b0;font-size:20px;line-height:1;cursor:pointer;padding:4px 6px}
+body.inst-on #app{padding-bottom:150px}
+body.inst-on .lg{padding-bottom:130px}
+</style>
+<div id="instbar" role="dialog" aria-live="polite"></div>
+
+<script id="instjs">(function(){
+  try{
+    var KH='t26inst_hide', KD='t26inst_done';
+    var bar=document.getElementById('instbar');
+    if(!bar) return;
+    var ua=navigator.userAgent||'';
+    var inApp=new RegExp('(WhatsApp|Instagram|FBAN|FBAV|FB_IAB|Line|Twitter)','i').test(ua);
+    var ios=/iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+    var standalone=(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
+    var installed=standalone, dismissed=false;
+    try{
+      if(standalone) localStorage.setItem(KD,'1');
+      installed = installed || localStorage.getItem(KD)==='1';
+      dismissed = localStorage.getItem(KH)==='1';
+    }catch(e){}
+    var deferred=null, shown='';
+    function onLogin(){ return !!document.querySelector('.lg'); }
+    function hide(){ bar.style.display='none'; shown=''; document.body.classList.remove('inst-on'); }
+    function show(){ bar.style.display='block'; document.body.classList.add('inst-on'); }
+    function setDismissed(){ dismissed=true; try{ localStorage.setItem(KH,'1'); }catch(e){} hide(); }
+    function setInstalled(){ installed=true; try{ localStorage.setItem(KD,'1'); }catch(e){} hide(); }
+    function render(){
+      if(installed || dismissed || !onLogin()){ hide(); return; }
+      if(inApp){
+        if(shown!=='inapp'){
+          bar.innerHTML='<button class="ix" aria-label="إغلاق">×</button><p class="it">افتح الرابط في Chrome</p><p class="in">انت فاتح الرابط من داخل تطبيق تاني. اضغط القائمة (⋮) فوق واختار «فتح في Chrome»، وبعدها هتلاقي زر تثبيت التطبيق.</p>';
+          shown='inapp';
+        }
+        show();
+      } else if(ios){
+        if(shown!=='ios'){
+          bar.innerHTML='<button class="ix" aria-label="إغلاق">×</button><p class="it">ثبّت تطبيق برج 26</p><p class="in">من زر المشاركة ⬄ تحت، اختار «إضافة إلى الشاشة الرئيسية».</p>';
+          shown='ios';
+        }
+        show();
+      } else if(deferred){
+        if(shown!=='btn'){
+          bar.innerHTML='<button class="ix" aria-label="إغلاق">×</button><p class="it">ثبّت تطبيق برج 26</p><p class="in">هيفتح من أيقونة على شاشتك زي أي تطبيق، من غير ما تدور على الرابط.</p><button class="ib">تثبيت التطبيق</button>';
+          shown='btn';
+        }
+        show();
+      } else { hide(); return; }
+      var x=bar.querySelector('.ix'); if(x) x.onclick=setDismissed;
+      var b=bar.querySelector('.ib');
+      if(b) b.onclick=function(){ if(!deferred) return; deferred.prompt(); deferred.userChoice.then(function(){ deferred=null; hide(); }); };
+    }
+    window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferred=e; render(); });
+    window.addEventListener('appinstalled', function(){ setInstalled(); });
+    if(document.getElementById('app')){ new MutationObserver(render).observe(document.getElementById('app'), { childList:true, subtree:true }); }
+    setInterval(render, 1200);
+    render();
+  }catch(e){}
+})();
+</script>
 </body>
 </html>
