@@ -366,7 +366,35 @@ function watchDoc(key,ref){
   });
   feedUnsubs.push(stop);
 }
-function subResidents(){sub('users',collection(db,'users'))}
+/* ===== أسماء السكان: قراءة مستند واحد بدل 99 مستندًا، مع رجوع كامل للقراءة القديمة ===== */
+const RES_DOC=()=>doc(db,'settings','residents');
+let resStale=false,resLive=false;
+function usersFromResidents(m){
+  if(!m||typeof m!=='object')return [];
+  return Object.keys(m).map(id=>Object.assign({id:id},(m[id]&&typeof m[id]==='object')?m[id]:{})).filter(x=>x&&x.id);
+}
+function subResidentsLive(){
+  if(resLive)return;
+  resLive=true;resStale=true;S.users=[];draw();
+  try{
+    const stop=onSnapshot(collection(db,'users'),s2=>{S.users=s2.docs.map(d=>({id:d.id,...d.data()}));draw()},e=>{console.warn('users',e.code)});
+    feedUnsubs.push(stop);
+  }catch(e){console.warn('users',e.code||e.message)}
+}
+function subResidents(){
+  if(resLive)return;
+  if(resStale)return subResidentsLive();
+  if(loadedFeeds.has('residents'))return;
+  loadedFeeds.add('residents');
+  try{
+    const stop=onSnapshot(RES_DOC(),s2=>{
+      const u=usersFromResidents(s2.exists()?(s2.data()||{}).map:null);
+      if(u.length){S.users=u;draw()}
+      else{loadedFeeds.delete('residents');subResidentsLive()}
+    },e=>{console.warn('residents',e.code);loadedFeeds.delete('residents');subResidentsLive()});
+    feedUnsubs.push(stop);
+  }catch(e){loadedFeeds.delete('residents');subResidentsLive()}
+}
 /* ===== ملخصات بالتجميع بدل قراءة كل صفوف الرسوم ===== */
 const DUE_ST=['paid','pending','unpaid'];
 async function duesAggFetch(scope){
@@ -381,6 +409,7 @@ async function duesAggFetch(scope){
   return out;
 }
 function refreshAfterWrite(){
+  resStale=true;
   S.duesAgg=null;S.cashAgg=null;S.cashMoves=null;S.cashReportRows=null;S.cashReportMonthLoaded=null;
   if(S.duesRowsScope)duesLoadRows();
 }
