@@ -94,6 +94,9 @@ html.t26introOn,html.t26introOn body{background:#000!important}
 <script id="t26introJS">
 (function(){
   var o=document.getElementById('t26intro'),v=document.getElementById('t26introV');
+  var skipI=false;
+  try{skipI=sessionStorage.getItem('t26noIntro')==='1';if(skipI){sessionStorage.removeItem('t26noIntro')}}catch(e){}
+  if(skipI){try{if(o.parentNode){o.parentNode.removeChild(o)}}catch(e){};return}
   if(!o||!v){return}
   document.documentElement.classList.add('t26introOn');
   var done=false,srcSet=false,started=false;
@@ -532,7 +535,7 @@ admin=superadmin;
 });
 function loginView(){root.innerHTML=`<div class="lg"><div class="lg-top"><img class="lg-logo" src="logo.png" alt="برج 26"></div><div class="lg-mid"><div class="lg-card"><label class="lg-lbl" for="u">اسم المستخدم</label><input class="lg-in" id="u" placeholder="مثال: sherif.tayseer" autocapitalize="none" autocomplete="username"><label class="lg-lbl" for="p">كلمة المرور</label><input class="lg-in" id="p" type="password" placeholder="••••••••" autocomplete="current-password"><div id="e" class="bad lg-err"></div><button class="lg-btn" onclick="login()">دخول</button></div></div><div class="lg-foot">نسيت كلمة المرور؟ <b>تواصل مع إدارة البرج</b></div></div>`}
 window.login=async()=>{try{const a=document.getElementById('welc');if(a&&!a.dataset.primed){a.volume=0;const p=a.play();if(p&&p.catch)p.catch(()=>{});a.pause();a.currentTime=0;a.volume=.75;a.dataset.primed='1'}}catch(e){}try{await signInWithEmailAndPassword(auth,$('#u').value.trim().toLowerCase()+DOMAIN,$('#p').value);try{if(!sessionStorage.getItem('t26welc')){const a=document.getElementById('welc');if(a){a.currentTime=0;a.volume=.75;const p=a.play();if(p&&p.then){p.then(()=>sessionStorage.setItem('t26welc','1')).catch(()=>{})}else{sessionStorage.setItem('t26welc','1')}}}}catch(e){}}catch(e){$('#e').textContent='بيانات الدخول غير صحيحة'}};
-window.out=async()=>{try{sessionStorage.removeItem('t26welc')}catch(e){}try{await signOut(auth)}catch(e){}try{await terminate(db);await clearIndexedDbPersistence(db)}catch(e){console.warn('cache clear',e&&e.code)}location.reload()};
+window.out=async()=>{try{sessionStorage.removeItem('t26welc')}catch(e){}try{sessionStorage.setItem('t26noIntro','1')}catch(e){}try{await signOut(auth)}catch(e){}try{await terminate(db);await clearIndexedDbPersistence(db)}catch(e){console.warn('cache clear',e&&e.code)}location.reload()};
 
 function draw(){
   if(!me)return;
@@ -563,7 +566,9 @@ window.del=(c,id)=>{if(confirm('تأكيد الحذف؟'))wr(async()=>{await del
 
 function vAnn(){
   const a=[...S.ann].sort((x,y)=>y.ts-x.ts);
-  $('#v').innerHTML=(superadmin?`<div class="card"><input id="t" placeholder="عنوان الإعلان"><textarea id="b" rows="3" placeholder="النص"></textarea><button onclick="addAnn()">نشر</button></div>`:'')+'<h2>الإعلانات</h2>'+(a.map(x=>`<div class="card"><div class="row"><b>${esc(x.title)}</b>${superadmin?`<button class="d" onclick="del('announcements','${x.id}')">حذف</button>`:''}</div><div>${esc(x.body).replace(/\n/g,'<br>')}</div><div class="mu">${esc(x.date)}</div></div>`).join('')||'<div class="mu">لا توجد إعلانات</div>');
+  const tt=a.map(function(x){return String(x.title||'')+(x.body?' · '+String(x.body).split('\n').join(' '):'')}).join('   ✦   ');
+  const tick=tt?('<div class="card paytick"><div class="tick" aria-label="'+esc(tt)+'"><div class="tick-run" style="animation-duration:'+Math.max(14,Math.min(38,Math.round(tt.length/5)))+'s"><span class="tick-item">'+esc(tt)+'</span><span class="tick-item" aria-hidden="true">'+esc(tt)+'</span></div></div></div>'):'';
+  $('#v').innerHTML=(superadmin?`<div class="card"><input id="t" placeholder="عنوان الإعلان"><textarea id="b" rows="3" placeholder="النص"></textarea><button onclick="addAnn()">نشر</button></div>`:'')+'<h2>الإعلانات</h2>'+tick+(a.map(x=>`<div class="card"><div class="row"><b>${esc(x.title)}</b>${superadmin?`<button class="d" onclick="del('announcements','${x.id}')">حذف</button>`:''}</div><div>${esc(x.body).replace(/\n/g,'<br>')}</div><div class="mu">${esc(x.date)}</div></div>`).join('')||'<div class="mu">لا توجد إعلانات</div>');
 }
 window.addAnn=()=>{const t=$('#t').value.trim();if(t)wr(async()=>{const id=uidg();await setDoc(doc(db,'announcements',id),{title:t,body:$('#b').value,date:today(),ts:Date.now()});pushNotify('announce_new',id)})};
 
