@@ -597,7 +597,7 @@ window.go=t=>{
 
   draw();
 };
-window.del=(c,id)=>{if(confirm('تأكيد الحذف؟'))wr(async()=>{await deleteDoc(doc(db,c,id));if(c==='users')await resDocDel(id)})};
+window.del=(c,id)=>{if(confirm('تأكيد الحذف؟'))wr(async()=>{await deleteDoc(doc(db,c,id));if(c==='users'){await resDocDel(id);S.users=S.users.filter(x=>x.id!==id);draw()}})};
 
 function vAnn(){
   const a=[...S.ann].sort((x,y)=>y.ts-x.ts);
@@ -1139,11 +1139,14 @@ window.addRes=()=>{
       }
     );
 
-    await resDocPatch(c.user.uid,{
+    const _newRes=Object.assign({id:c.user.uid},resEntry({
       name:displayName,unit:unit,username:username,role:'user',
       residentType:residentType,ownerName:ownerName,ownerPhone:ownerPhone,
       tenantName:tenantName,tenantPhone:tenantPhone
-    });
+    }));
+    await resDocPatch(c.user.uid,_newRes);
+    S.users=[...S.users,_newRes];
+    draw();
 
     
 
@@ -1226,11 +1229,13 @@ window.editResident=async(id)=>{
       }
     );
 
-    await resDocPatch(id,{
+    const _edRes={
       name:residentType==='tenant'?tenantName.trim():ownerName.trim(),
       residentType:residentType,ownerName:ownerName.trim(),ownerPhone:ownerPhone.trim(),
       tenantName:tenantName.trim(),tenantPhone:tenantPhone.trim()
-    });
+    };
+    await resDocPatch(id,_edRes);
+    S.users=S.users.map(x=>x.id===id?Object.assign({},x,_edRes):x);
 
     
 
