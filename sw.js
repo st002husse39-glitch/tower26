@@ -29,16 +29,23 @@ self.addEventListener('pushsubscriptionchange', function (e) {
   }));
 });
 
-const C = 't26-shell-v1';
+const C = 't26-shell-v2';
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(clients.claim()));
+self.addEventListener('activate', e => e.waitUntil(
+  caches.keys()
+    .then(ks => Promise.all(ks.filter(k => k.indexOf('t26-shell-') === 0 && k !== C).map(k => caches.delete(k))))
+    .then(() => clients.claim())
+));
 self.addEventListener('fetch', e => {
   const r = e.request;
   if (r.method !== 'GET') return;
   const u = new URL(r.url);
   if (u.origin !== location.origin && u.hostname !== 'www.gstatic.com') return;
-  e.respondWith(fetch(r).then(res => {
-    if (res && res.ok) { const c = res.clone(); caches.open(C).then(x => x.put(r, c)).catch(() => {}); }
+  const isNav = (r.mode === 'navigate') || (u.origin === location.origin && (u.pathname.slice(-1) === '/' || u.pathname.slice(-11) === '/index.html'));
+  let req = r;
+  if (isNav) { try { req = new Request(r, { cache: 'no-store' }); } catch (x) { req = r; } }
+  e.respondWith(fetch(req).then(res => {
+    if (res && res.ok) { const cc = res.clone(); caches.open(C).then(x => x.put(r, cc)).catch(() => {}); }
     return res;
   }).catch(() => caches.match(r, { ignoreSearch: true }).then(m => m || (r.mode === 'navigate' ? caches.match('index.html', { ignoreSearch: true }) : undefined) || Response.error())));
 });
