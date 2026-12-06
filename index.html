@@ -95,24 +95,28 @@ html.t26introOn,html.t26introOn body{background:#000!important}
   var o=document.getElementById('t26intro'),v=document.getElementById('t26introV');
   if(!o||!v){return}
   document.documentElement.classList.add('t26introOn');
-  var done=false,srcSet=false;
+  var done=false,srcSet=false,started=false;
   function fin(){if(done){return}done=true;
     try{o.classList.add('t26hide')}catch(e){}
     setTimeout(function(){try{if(o&&o.parentNode){o.parentNode.removeChild(o)}document.documentElement.classList.remove('t26introOn')}catch(e){}},650)}
   function kill(){done=true;try{if(o&&o.parentNode){o.parentNode.removeChild(o)}document.documentElement.classList.remove('t26introOn')}catch(e){}}
   v.addEventListener('ended',fin);
+  v.addEventListener('playing',function(){started=true});
   v.addEventListener('error',function(){if(srcSet){kill()}});
   o.addEventListener('click',fin);
   o.addEventListener('touchstart',fin,{passive:true});
   v.addEventListener('loadeddata',function(){var p=v.play();if(p&&p.catch){p.catch(kill)}});
-  fetch('intro.b64').then(function(r){if(!r.ok){throw new Error('x')}return r.text()}).then(function(t){
-    var x=t.replace(/[^A-Za-z0-9+/=]/g,''),b=atob(x),u=new Uint8Array(b.length);
+  Promise.all([fetch('intro.b64'),fetch('intro2.b64')]).then(function(rs){
+    for(var i=0;i<rs.length;i++){if(!rs[i].ok){throw new Error('x')}}
+    return Promise.all([rs[0].text(),rs[1].text()]);
+  }).then(function(ts){
+    var x=(ts[0]+ts[1]).replace(/[^A-Za-z0-9+/=]/g,''),b=atob(x),u=new Uint8Array(b.length);
     for(var i=0;i<b.length;i++){u[i]=b.charCodeAt(i)}
     v.src=URL.createObjectURL(new Blob([u],{type:'video/mp4'}));srcSet=true;
     var p=v.play();if(p&&p.catch){p.catch(kill)}
   }).catch(kill);
-  setTimeout(function(){if(!done&&!srcSet){kill()}},6000);
-  setTimeout(kill,12000);
+  setTimeout(function(){if(!done&&!srcSet){kill()}},9000);
+  setTimeout(function(){if(!done&&!started){kill()}},15000);
 })();
 </script>
 <div id="app">جارٍ التحميل…</div>
