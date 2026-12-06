@@ -670,7 +670,7 @@ function vDuesA(){
         <div><label>شهر العرض</label><input id="m" type="month" value="${M}" onchange="window.duesAllMonths=false;M=this.value;draw()"${allM?' disabled':''}></div>
         <div><label>نطاق العرض</label><select onchange="duesSetRange(this.value)"><option value="month"${allM?'':' selected'}>الشهر المحدد فقط (افتراضي)</option><option value="all"${allM?' selected':''}>كل الشهور</option></select></div>
         <div><label>الوحدة</label><select onchange="window.duesUnitFilter=this.value;draw()"><option value="all" ${unitFilter==='all'?'selected':''}>كل الوحدات</option>${UNITS.map(u=>`<option value="${u.id}" ${unitFilter===u.id?'selected':''}>${u.label}</option>`).join('')}</select></div>
-        <div><label>حالة الرسم</label><select onchange="window.duesFilter=this.value;draw()">${'<option value="all" '+(filter==='all'?'selected':'')+'>كل الحالات</option>'}<option value="pending" ${filter==='pending'?'selected':''}>قيد المراجعة</option><option value="paid" ${filter==='paid'?'selected':''}>مدفوع</option><option value="unpaid" ${filter==='unpaid'?'selected':''}>غير مدفوع</option></select></div>
+        <div><label>حالة الرسم</label><select onchange="window.duesFilter=this.value;draw()">${allM?'':'<option value="all" '+(filter==='all'?'selected':'')+'>كل الحالات</option>'}<option value="pending" ${filter==='pending'?'selected':''}>قيد المراجعة</option><option value="paid" ${filter==='paid'?'selected':''}>مدفوع</option><option value="unpaid" ${filter==='unpaid'?'selected':''}>غير مدفوع</option></select></div>
       </div>
       <button class="s" onclick="clearDuesFilters()">مسح الفلاتر</button>
       <div class="due-stats">
@@ -695,7 +695,7 @@ function vDuesA(){
 
 window.M=M;Object.defineProperty(window,'M',{get:()=>M,set:v=>{M=v}});window.draw=draw;
 window.duesSetRange=v=>{window.duesAllMonths=(v==='all');if(window.duesAllMonths){duesAll=true;window.duesFilter='pending'}else{window.duesFilter='all'}draw()};
-window.clearDuesFilters=()=>{M=month0();window.duesFilter='all';window.duesUnitFilter='all';window.duesAllMonths=false;draw()};window.duesStatFilter=s=>{const am=!!window.duesAllMonths;const cur=window.duesFilter===undefined?(am?'pending':'all'):window.duesFilter;window.duesFilter=(cur===s?'all':s);draw()};
+window.clearDuesFilters=()=>{M=month0();window.duesFilter='all';window.duesUnitFilter='all';window.duesAllMonths=false;draw()};window.duesStatFilter=s=>{const am=!!window.duesAllMonths;const cur=window.duesFilter===undefined?(am?'pending':'all'):window.duesFilter;const next=(cur===s?'pending':s);if(next===cur)return;window.duesFilter=next;draw()};
 window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value}));
 // سجل مراجعات المدير: من فعل ماذا ومتى (يُكتب مع نفس العملية، ولا يُعدَّل ولا يُحذف من التطبيق)
 const stripEmoji=s=>String(s||'').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{1F1E6}-\u{1F1FF}]/gu,' ').replace(/\s+/g,' ').trim();
