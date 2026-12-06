@@ -374,10 +374,17 @@ async function duesAggFetch(scope){
     const q=scope==='all'
       ?query(collection(db,'dues'),where('status','==',st))
       :query(collection(db,'dues'),where('month','==',scope),where('status','==',st));
-    return getAggregateFromServer(q,{n:count(),total:sum('amount')});
+    return getAggregateFromServer(q,{n:count()});
   }));
   const out={scope:scope};
-  DUE_ST.forEach((st,i)=>{const d=res[i].data();out[st]={n:+d.n||0,total:+d.total||0}});
+  DUE_ST.forEach((st,i)=>{const d=res[i].data();out[st]={n:+d.n||0}});
+  return out;
+}
+async function cashAggFetch(){
+  const sts=['paid','pending'];
+  const res=await Promise.all(sts.map(st=>getAggregateFromServer(query(collection(db,'dues'),where('status','==',st)),{n:count(),total:sum('amount')})));
+  const out={paid:{n:0,total:0},pending:{n:0,total:0}};
+  sts.forEach((st,i)=>{const d=res[i].data();out[st]={n:+d.n||0,total:+d.total||0}});
   return out;
 }
 function refreshAfterWrite(){
@@ -405,7 +412,7 @@ async function cashLoad(force){
   if(!force&&S.cashAgg&&S.cashMoves)return;
   cashLoading=true;
   try{
-    const a=await duesAggFetch('all');
+    const a=await cashAggFetch();
     const snap=await getDocs(query(collection(db,'dues'),where('status','==','paid'),orderBy('paidAt','desc'),limit(50)));
     S.cashAgg=a;
     S.cashMoves=snap.docs.map(d=>({id:d.id,...d.data()}));
