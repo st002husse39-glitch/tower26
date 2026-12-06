@@ -90,7 +90,7 @@ table.rt td[data-label]::before,table.pjt td[data-label]::before{content:attr(da
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword,updatePassword,EmailAuthProvider,reauthenticateWithCredential} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,orderBy,limit,startAfter,arrayUnion,increment,Timestamp,initializeFirestore,persistentLocalCache,persistentMultipleTabManager,terminate,clearIndexedDbPersistence,waitForPendingWrites,getDocFromServer,arrayRemove} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,orderBy,limit,startAfter,arrayUnion,increment,Timestamp,initializeFirestore,persistentLocalCache,persistentMultipleTabManager,terminate,clearIndexedDbPersistence,waitForPendingWrites,getDocFromServer,arrayRemove,deleteField,getAggregateFromServer,count,sum} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {getMessaging,getToken,onMessage} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
 const CFG={apiKey:"AIzaSyAR1WLDgsyxZmClQhXwWzyhk-YJDQvCV3Q",authDomain:"safwa-towers-b26.firebaseapp.com",projectId:"safwa-towers-b26",storageBucket:"safwa-towers-b26.firebasestorage.app",messagingSenderId:"39177856586",appId:"1:39177856586:web:40a41d72bc0947caa128b3"};
@@ -122,7 +122,7 @@ let me=null,admin=false,superadmin=false,tab='ann',M=month0(),duesAddMonth=month
 const err=e=>alert('تعذر تنفيذ العملية: '+(e.code||e.message));
 const wr=async f=>{
   if(!navigator.onLine){alert('لا يوجد إنترنت الآن، لم يتم تنفيذ العملية. حاول مرة أخرى بعد عودة الاتصال.');return}
-  try{await f()}catch(e){err(e)}
+  try{await f();refreshAfterWrite()}catch(e){err(e)}
 };
 // ===== مزامنة سجل الإكسل (بعد نجاح الكتابة في Firestore فقط؛ لا تؤثر على أي عملية إن فشلت) =====
 const SYNC_URL='https://script.google.com/macros/s/AKfycbz-gk9x0cAptCxnVTwLEd9SIiNt_LBjhwgzdR5yIgrBuEyhdrMJnzxvBB-W020nmlGxyQ/exec';
@@ -359,26 +359,109 @@ function subLegacyVotes(pollId){
 function watchDoc(key,ref){
   if(loadedFeeds.has(key))return;
   loadedFeeds.add(key);
-  const stop=onSnapshot(ref,s=>{S[key]=s.data()||{};if(key==='cashSummary')delete S.cashSummaryError;draw()},e=>{
+  const stop=onSnapshot(ref,s=>{S[key]=s.data()||{};if(key==='residents')S.users=usersFromResidents(S.residents&&S.residents.map);if(key==='cashSummary')delete S.cashSummaryError;draw()},e=>{
     console.warn(key,e.code);
     if(key==='cashSummary'){S.cashSummaryError=e.code;draw()}
     else loadedFeeds.delete(key);
   });
   feedUnsubs.push(stop);
 }
+/* ===== أسماء السكان من مستند واحد (توفير قراءات) ===== */
+const RES_DOC=()=>doc(db,'settings','residents');
+const RES_FIELDS=['name','unit','username','role','residentType','ownerName','ownerPhone','tenantName','tenantPhone','contactPhone'];
+function usersFromResidents(m){
+  if(!m||typeof m!=='object')return [];
+  return Object.keys(m).map(id=>Object.assign({id:id},m[id]||{}));
+}
+function subResidents(){
+  if(loadedFeeds.has('residents'))return;
+  watchDoc('residents',RES_DOC());
+}
+function resPick(o){
+  const out={};
+  RES_FIELDS.forEach(k=>{if(o&&o[k]!==undefined)out[k]=o[k]});
+  return out;
+}
+async function putResident(id,data){
+  try{await setDoc(RES_DOC(),{updatedAt:Date.now(),['map.'+id]:resPick(data)},{merge:true})}
+  catch(e){console.warn('residents sync',e.code||e.message)}
+}
+async function dropResident(id){
+  try{await updateDoc(RES_DOC(),{updatedAt:Date.now(),['map.'+id]:deleteField()})}
+  catch(e){console.warn('residents drop',e.code||e.message)}
+}
+async function rebuildResidents(){
+  const snap=await getDocs(collection(db,'users'));
+  const map={};
+  snap.docs.forEach(d=>{map[d.id]=resPick(d.data())});
+  await setDoc(RES_DOC(),{updatedAt:Date.now(),map:map});
+  return snap.size;
+}
+/* ===== ملخصات بالتجميع بدل قراءة كل صفوف الرسوم ===== */
+const DUE_ST=['paid','pending','unpaid'];
+async function duesAggFetch(scope){
+  const res=await Promise.all(DUE_ST.map(st=>{
+    const q=scope==='all'
+      ?query(collection(db,'dues'),where('status','==',st))
+      :query(collection(db,'dues'),where('month','==',scope),where('status','==',st));
+    return getAggregateFromServer(q,{n:count(),total:sum('amount')});
+  }));
+  const out={scope:scope};
+  DUE_ST.forEach((st,i)=>{const d=res[i].data();out[st]={n:+d.n||0,total:+d.total||0}});
+  return out;
+}
+function refreshAfterWrite(){
+  S.duesAgg=null;S.cashAgg=null;S.cashMoves=null;S.cashReportRows=null;S.cashReportMonthLoaded=null;
+  if(S.duesRowsScope)duesLoadRows();
+}
+function duesScope(){return (duesAll||loadedFeeds.has('dues:all'))?'all':M}
+async function duesAggLoad(force){
+  const scope=duesScope();
+  if(!force&&S.duesAgg&&S.duesAgg.scope===scope)return;
+  try{const a=await duesAggFetch(scope);if(duesScope()===scope){S.duesAgg=a;draw()}}
+  catch(e){console.warn('dues agg',e.code||e.message)}
+}
+window.duesLoadRows=async()=>{
+  const scope=duesScope();
+  try{
+    const snap=await getDocs(scope==='all'?collection(db,'dues'):query(collection(db,'dues'),where('month','==',scope)));
+    S.dues=snap.docs.map(d=>({id:d.id,...d.data()}));
+    S.duesRowsScope=scope;ready.dues=1;draw();
+  }catch(e){err(e)}
+};
+let cashLoading=false;
+async function cashLoad(force){
+  if(cashLoading)return;
+  if(!force&&S.cashAgg&&S.cashMoves)return;
+  cashLoading=true;
+  try{
+    const a=await duesAggFetch('all');
+    const snap=await getDocs(query(collection(db,'dues'),where('status','==','paid'),orderBy('paidAt','desc'),limit(50)));
+    S.cashAgg=a;
+    S.cashMoves=snap.docs.map(d=>({id:d.id,...d.data()}));
+  }catch(e){console.warn('cash load',e.code||e.message)}
+  finally{cashLoading=false;draw()}
+}
+window.cashReportLoad=async()=>{
+  try{
+    const snap=await getDocs(query(collection(db,'dues'),where('month','==',cashReportMonth)));
+    S.cashReportRows=snap.docs.map(d=>({id:d.id,...d.data()}));
+    S.cashReportMonthLoaded=cashReportMonth;draw();
+  }catch(e){err(e)}
+};
 function startData(){
   if(restoring)return;
   const c=n=>collection(db,n);
-  if(auth.currentUser)sub('notifs',query(collection(db,'users',auth.currentUser.uid,'notifs'),orderBy('ts','desc'),limit(20)));
+  if(auth.currentUser)sub('notifs',query(collection(db,'users',auth.currentUser.uid,'notifs'),orderBy('ts','desc'),limit(5)));
   if(tab==='ann'){
     sub('ann',c('announcements'),x=>{if(x.type==='added'&&!admin)notify('📢 '+x.doc.data().title,x.doc.data().body)});
   }else if(tab==='dues'){
     watchDoc('set',doc(db,'settings','pay'));
     if(!admin)watchDoc('cashSummary',doc(db,'settings','cashSummary'));
     if(admin){
-      subDues(duesAll||loadedFeeds.has('dues:all')?'all':M);
+      duesAggLoad();
       sub('duesPending',query(c('dues'),where('status','==','pending')),x=>{if(x.type!=='removed')notify('🧾 إيصال جديد',ulabel(x.doc.data().unit))});
-      sub('users',c('users'));
+      subResidents();
     }else{
       sub('dues',query(c('dues'),where('unit','==',me.unit)),x=>{if(x.type==='modified'){const d=x.doc.data();notify('رسوم '+d.month,ST[d.status][0])}});
       syncPjSubscription();
@@ -394,13 +477,13 @@ function startData(){
   }else if(tab==='exp'&&admin){
     sub('expenses',superadmin?c('expenses'):query(c('expenses'),where('createdBy','==',auth.currentUser.uid)));
   }else if(tab==='cash'&&superadmin){
-    subDues('all');sub('expenses',c('expenses'));
+    cashLoad();sub('expenses',c('expenses'));
   }else if(tab==='res'&&admin){
-    sub('users',c('users'));
+    subResidents();
   }else if(tab==='rep'&&admin){
-    subDues('all');sub('users',c('users'));
+    subDues('all');subResidents();
   }else if(tab==='pj'){
-    if(admin)sub('users',c('users'));
+    if(admin)subResidents();
     syncPjSubscription();
   }
 }
@@ -414,7 +497,7 @@ onAuthStateChanged(auth,async u=>{
 admin=superadmin;
   unsubs.push(onSnapshot(doc(db,'users',u.uid),async s=>{
     if(!s.exists()){
-      if(admin){await setDoc(doc(db,'users',u.uid),{name:'مدير العمارة',role:'admin',unit:'',username:'admin'},{merge:true});return}
+      if(admin){await setDoc(doc(db,'users',u.uid),{name:'مدير العمارة',role:'admin',unit:'',username:'admin'},{merge:true});await putResident(u.uid,{name:'مدير العمارة',role:'admin',unit:'',username:'admin'});return}
       root.innerHTML='<div class="card">حسابك غير مفعّل. تواصل مع إدارة العمارة.</div><button onclick="out()">خروج</button>';return}
     const profile=s.data();
     const nextSuper=u.email===ADMIN_EMAIL||profile.role==='superadmin';
@@ -458,7 +541,7 @@ window.go=t=>{
 
   draw();
 };
-window.del=(c,id)=>{if(confirm('تأكيد الحذف؟'))wr(()=>deleteDoc(doc(db,c,id)))};
+window.del=(c,id)=>{if(confirm('تأكيد الحذف؟'))wr(async()=>{await deleteDoc(doc(db,c,id));if(c==='users')await dropResident(id)})};
 
 function vAnn(){
   const a=[...S.ann].sort((x,y)=>y.ts-x.ts);
@@ -480,17 +563,34 @@ function upload(file){
 }
 function vDuesA(){
   const allM=!!window.duesAllMonths;
-  const l=allM?S.dues:S.dues.filter(x=>x.month===M);
+  const scope=allM?'all':M;
+  const rowsReady=S.duesRowsScope===scope;
+  const agg=(S.duesAgg&&S.duesAgg.scope===scope)?S.duesAgg:null;
+  const l=rowsReady?(allM?S.dues:S.dues.filter(x=>x.month===M)):[];
   const filter=(allM&&(window.duesFilter||'all')==='all')?'pending':(window.duesFilter||'all');
   const unitFilter=window.duesUnitFilter||'all';
   const filtered=l.filter(x=>(filter==='all'||x.status===filter)&&(unitFilter==='all'||x.unit===unitFilter));
-  const n=s=>l.filter(x=>x.status===s).length;
+  const n=s=>rowsReady?l.filter(x=>x.status===s).length:(agg&&agg[s]?agg[s].n:0);
   const rank={pending:0,unpaid:1,paid:2};
   const byUnit=(a,b)=>a.unit.localeCompare(b.unit,'en',{numeric:true})||a.id.localeCompare(b.id);
   const byMonth=(a,b)=>String(b.month||'').localeCompare(String(a.month||''));
   const rest=(a,b)=>superadmin?((rank[a.status]??9)-(rank[b.status]??9)||byUnit(a,b)):byUnit(a,b);
   const rows=[...filtered].sort((a,b)=>allM?(byMonth(a,b)||rest(a,b)):rest(a,b));
 
+  const listHtml=rowsReady
+    ? (rows.map(x=>`
+        <div class="due-item">
+          <div class="due-item-head"><div><b>${esc(ulabel(x.unit))}</b><div class="mu">${esc(x.month)} · ${x.desc?esc(x.desc):'بدون توصيف'}</div></div><div class="due-amount">${esc(x.amount)} جنيه</div><b class="${ST[x.status][1]}">${ST[x.status][0]}</b></div>
+          ${x.status==='paid'&&x.confirmedAt?`<div class="mu">تم التأكيد بواسطة ${esc(x.confirmedByName||'—')} · ${new Date(x.confirmedAt).toLocaleString('ar-EG')} · ${x.confirmMethod==='cash'?'تحصيل نقدي':'بعد مراجعة إيصال'}</div>`:''}
+          <div class="due-actions">
+            ${x.receipt?`<button class="s" onclick="rc('${x.id}')">عرض الإيصال</button>`:''}
+            ${!superadmin&&x.status!=='paid'?`<button class="s" onclick="confirmCashDue('${x.id}')">✓ تأكيد الدفع</button>`:''}
+            ${superadmin&&x.status==='paid'?`<button class="d" onclick="confirmDuesReset('${x.id}')">إعادة إلى قيد المراجعة</button>`:''}
+            ${!superadmin&&x.status==='pending'?`<button class="s" onclick="confirmRejectReceipt('${x.id}')">✕ رفض الإيصال</button>`:''}
+          </div>
+        </div>
+      `).join('')||'<div class="card mu">لا توجد رسوم مطابقة للفلاتر الحالية.</div>')
+    : `<div class="card"><div class="mu">قائمة الرسوم (${allM?'كل الشهور':'شهر '+esc(M)}) تُحمَّل عند الطلب حتى لا تُقرأ كل مرة.</div><button onclick="duesLoadRows()">عرض الكل</button></div>`;
   $('#v').innerHTML=`
     ${superadmin?`
       <section class="section-card">
@@ -529,19 +629,8 @@ function vDuesA(){
     </section>
 
     <section>
-      <div class="section-head"><div><div class="section-kicker">${rows.length} نتيجة</div><b>قائمة الرسوم</b></div><div class="mu">${allM?'كل الشهور':esc(M)} · ${filter==='all'?'كل الحالات':ST[filter]?.[0]||filter}</div></div>
-      ${rows.map(x=>`
-        <div class="due-item">
-          <div class="due-item-head"><div><b>${esc(ulabel(x.unit))}</b><div class="mu">${esc(x.month)} · ${x.desc?esc(x.desc):'بدون توصيف'}</div></div><div class="due-amount">${esc(x.amount)} جنيه</div><b class="${ST[x.status][1]}">${ST[x.status][0]}</b></div>
-          ${x.status==='paid'&&x.confirmedAt?`<div class="mu">تم التأكيد بواسطة ${esc(x.confirmedByName||'—')} · ${new Date(x.confirmedAt).toLocaleString('ar-EG')} · ${x.confirmMethod==='cash'?'تحصيل نقدي':'بعد مراجعة إيصال'}</div>`:''}
-          <div class="due-actions">
-            ${x.receipt?`<button class="s" onclick="rc('${x.id}')">عرض الإيصال</button>`:''}
-            ${!superadmin&&x.status!=='paid'?`<button class="s" onclick="confirmCashDue('${x.id}')">✓ تأكيد الدفع</button>`:''}
-            ${superadmin&&x.status==='paid'?`<button class="d" onclick="confirmDuesReset('${x.id}')">إعادة إلى قيد المراجعة</button>`:''}
-            ${!superadmin&&x.status==='pending'?`<button class="s" onclick="confirmRejectReceipt('${x.id}')">✕ رفض الإيصال</button>`:''}
-          </div>
-        </div>
-      `).join('')||'<div class="card mu">لا توجد رسوم مطابقة للفلاتر الحالية.</div>'}
+      <div class="section-head"><div><div class="section-kicker">${rowsReady?rows.length+" نتيجة":"ملخص فقط"}</div><b>قائمة الرسوم</b></div><div class="mu">${allM?'كل الشهور':esc(M)} · ${filter==='all'?'كل الحالات':ST[filter]?.[0]||filter}</div></div>
+      ${listHtml}
     </section>
   `;
 }
@@ -805,6 +894,14 @@ window.vote=async(pollId)=>{
   try{if(await tracked({k:'vote',poll:pollId,choice},()=>batch.commit())){delete voteDrafts[pollId];alert(mine?'تم حفظ تعديل تصويتك':'تم تسجيل تصويتك')}}catch(e){err(e)}
 };
 
+window.resSync=async()=>{
+  if(!superadmin)return;
+  try{
+    const n=await rebuildResidents();
+    alert('تمت مزامنة '+n+' حسابًا في مستند الأسماء');
+    draw();
+  }catch(e){err(e)}
+};
 function vRes(){
   const residentUsers=S.users.filter(u=>u.role==='user');
   const used=new Set(residentUsers.map(u=>u.unit));
@@ -860,7 +957,8 @@ function vRes(){
     </div>
   `:'')+`
     <div class="mu">
-      ${residentUsers.length} حساب
+      ${residentUsers.length} حساب${superadmin?` · <a href="#" onclick="resSync();return false">مزامنة الأسماء</a>`:''}
+      ${residentUsers.length?'':' · إن كانت القائمة ناقصة اضغط «مزامنة الأسماء».'}
     </div>
 
     ${residentUsers
@@ -900,7 +998,7 @@ function vRes(){
 
           <div>
             <b>اسم المالك:</b>
-            ${esc(x.ownerName||'—')}
+            ${esc(x.ownerName||x.name||ulabel(x.unit)||'—')}
           </div>
 
           <div>
@@ -992,6 +1090,8 @@ window.addRes=()=>{
       }
     );
 
+    await putResident(c.user.uid,{name:displayName,unit:unit,username:username,role:'user',residentType:residentType,ownerName:ownerName,ownerPhone:ownerPhone,tenantName:tenantName,tenantPhone:tenantPhone});
+
     alert('تم إنشاء حساب الساكن بنجاح');
   });
 };
@@ -1070,6 +1170,8 @@ window.editResident=async(id)=>{
         tenantPhone:tenantPhone.trim()
       }
     );
+
+    await putResident(id,{name:residentType==='tenant'?tenantName.trim():ownerName.trim(),residentType:residentType,ownerName:ownerName.trim(),ownerPhone:ownerPhone.trim(),tenantName:tenantName.trim(),tenantPhone:tenantPhone.trim()});
 
     alert('تم تعديل بيانات الساكن بنجاح');
     draw();
@@ -1336,8 +1438,9 @@ function cashPaidMonth(d){
   return d.month||'';
 }
 function cashReportData(){
-  const feeMonth=S.dues.filter(x=>x.month===cashReportMonth);
-  const paidFees=S.dues.filter(x=>x.status==='paid'&&cashPaidMonth(x)===cashReportMonth);
+  const src=(S.cashReportMonthLoaded===cashReportMonth&&Array.isArray(S.cashReportRows))?S.cashReportRows:S.dues;
+  const feeMonth=src.filter(x=>x.month===cashReportMonth);
+  const paidFees=src.filter(x=>x.status==='paid'&&cashPaidMonth(x)===cashReportMonth);
   const monthExpenses=S.expenses.filter(x=>(x.spentAt||'').slice(0,7)===cashReportMonth);
   const approvedExpenses=monthExpenses.filter(x=>x.status==='approved');
   const pendingFees=feeMonth.filter(x=>x.status==='pending');
@@ -1364,13 +1467,14 @@ function vCash(){
     $('#v').innerHTML='<div class="card">لا تملك صلاحية عرض الصندوق</div>';
     return;
   }
-  const incomeRows=S.dues.filter(x=>x.status==='paid');
-  const pendingIncomeRows=S.dues.filter(x=>x.status==='pending');
+  const cashAgg=S.cashAgg||{paid:{n:0,total:0},pending:{n:0,total:0}};
+  const incomeRows=S.cashMoves||[];
+  const pendingIncomeRows=[];
   const approvedRows=S.expenses.filter(x=>x.status==='approved');
   const pendingRows=S.expenses.filter(x=>x.status==='pending');
   const rejectedRows=S.expenses.filter(x=>x.status==='rejected');
-  const income=incomeRows.reduce((s,x)=>s+(+x.amount||0),0);
-  const pendingIncome=pendingIncomeRows.reduce((s,x)=>s+(+x.amount||0),0);
+  const income=+cashAgg.paid.total||0;
+  const pendingIncome=+cashAgg.pending.total||0;
   const approved=approvedRows.reduce((s,x)=>s+(+x.amount||0),0);
   const pending=pendingRows.reduce((s,x)=>s+(+x.amount||0),0);
   const balance=income-approved;
@@ -1384,23 +1488,24 @@ function vCash(){
     ...report.paidFees.map(x=>({ts:typeof x.paidAt==='number'?x.paidAt:Date.parse(x.paidAt)||0,date:dateValue(x.paidAt)||x.month||'—',title:'رسوم '+(x.month||'شهرية'),detail:ulabel(x.unit),amount:+x.amount||0,kind:'income',status:'مدفوع'})),
     ...report.approvedExpenses.map(x=>({ts:Date.parse(x.spentAt||'')||0,date:x.spentAt||'—',title:x.title||'مصروف',detail:x.description||'',amount:+x.amount||0,kind:'expense',status:'معتمد'}))
   ].sort((a,b)=>a.ts-b.ts);
+  const reportReady=S.cashReportMonthLoaded===cashReportMonth;
   $('#v').innerHTML=`
     <div class="card"><div class="row"><h2>صندوق العمارة</h2><span class="ok">للمدير</span></div><div class="mu">ملخص الإيرادات والمصروفات المعتمدة. المصروفات قيد المراجعة أو المرفوضة لا تخصم من الرصيد.</div><hr><b>نسخة بيانات التطبيق</b><div class="mu">تنزيل سجلات Firestore بصيغة JSON. تشمل البيانات التشغيلية والإيصالات المضمّنة، ولا تشمل حسابات الدخول أو كلمات المرور. يُستهلك من قراءة قاعدة البيانات عند التنزيل.</div><button id="firestoreBackupButton" onclick="downloadFirestoreBackup()">تنزيل نسخة بيانات التطبيق (JSON)</button><hr><b>استعادة نسخة</b><div class="mu bad">خطر: تمسح كل بيانات التطبيق الحالية وتستبدلها بمحتوى الملف. لا تعمل إلا أثناء نافذة الاستعادة (قواعد مؤقتة ينشرها المالك). تُنزَّل نسخة أمان أولًا.</div><input type="file" id="firestoreRestoreFile" accept="application/json,.json"><button class="s" onclick="restoreFirestoreBackup()">استعادة من ملف نسخة</button><hr><b>سجل الإكسل</b><div id="syncMark" class="mu"></div><div class="mu">كل اعتماد أو عكس يُسجَّل تلقائيًا في ملف «سجل تطبيق برج 26». الزر التالي يرسل العمليات الحالية مرة واحدة (والمكرر لا يُسجَّل).</div><button class="s" onclick="syncBackfill()">إرسال كل العمليات الحالية للإكسل</button></div>
     <div class="g">
       <div class="card"><div class="mu">الرصيد الحالي</div><h1 class="${balance<0?'bad':'ok'}">${money(balance)} جنيه</h1><div class="mu">المبالغ المعتمدة فعليًا</div></div>
-      <div class="card"><div class="mu">إجمالي الإيرادات</div><h2 class="ok">${money(income)} جنيه</h2><div class="mu">${incomeRows.length} عملية مدفوعة</div></div>
+      <div class="card"><div class="mu">إجمالي الإيرادات</div><h2 class="ok">${money(income)} جنيه</h2><div class="mu">${cashAgg.paid.n} عملية مدفوعة</div></div>
       <div class="card"><div class="mu">إجمالي المصروفات</div><h2 class="bad">${money(approved)} جنيه</h2><div class="mu">${approvedRows.length} مصروف معتمد</div></div>
       <div class="card"><div class="mu">الرصيد المتوقع</div><h1 class="${expectedBalance<0?'bad':'ok'}">${money(expectedBalance)} جنيه</h1><div class="mu">بعد احتساب المبالغ قيد المراجعة</div></div>
-      <div class="card"><div class="mu">إيرادات قيد المراجعة</div><h2 class="wn">${money(pendingIncome)} جنيه</h2><div class="mu">${pendingIncomeRows.length} رسم</div></div>
+      <div class="card"><div class="mu">إيرادات قيد المراجعة</div><h2 class="wn">${money(pendingIncome)} جنيه</h2><div class="mu">${cashAgg.pending.n} رسم</div></div>
       <div class="card"><div class="mu">مصروفات قيد المراجعة</div><h2 class="wn">${money(pending)} جنيه</h2><div class="mu">${pendingRows.length} مصروف</div></div>
     </div>
     ${balance<0?`<div class="card bad">تحذير: المصروفات المعتمدة تتجاوز الإيرادات المسجلة للصندوق.</div>`:''}
-    <div class="card"><div class="row"><b>ملخص الحالات</b><span class="mu">${rejectedRows.length} مرفوض · ${pendingIncomeRows.length} رسوم قيد المراجعة · ${pendingRows.length} مصروفات قيد المراجعة</span></div><div class="mu">الإيرادات قيد المراجعة والمصروفات المعلقة لا تؤثر على الرصيد حتى اعتمادها.</div></div>
+    <div class="card"><div class="row"><b>ملخص الحالات</b><span class="mu">${rejectedRows.length} مرفوض · ${cashAgg.pending.n} رسوم قيد المراجعة · ${pendingRows.length} مصروفات قيد المراجعة</span></div><div class="mu">الإيرادات قيد المراجعة والمصروفات المعلقة لا تؤثر على الرصيد حتى اعتمادها.</div></div>
     <section class="section-card">
       <div class="section-head"><div><div class="section-kicker">مراجعة من البيانات المحملة</div><b>التقرير الشهري للصندوق</b></div><div class="mu">لا ينفذ هذا التقرير استعلامات إضافية.</div></div>
       <label class="field-label" for="cashReportMonth">الشهر</label>
       <input id="cashReportMonth" type="month" value="${cashReportMonth}" onchange="changeCashReportMonth(this.value)">
-      <div class="due-stats">
+      ${reportReady?`<div class="due-stats">
         <div class="due-stat"><b class="ok">${money(report.feeIn)}</b><span>رسوم محصلة</span></div>
         <div class="due-stat"><b class="bad">${money(report.expenseOut)}</b><span>مصروفات معتمدة</span></div>
         <div class="due-stat"><b class="${report.feeIn-report.expenseOut<0?'bad':'ok'}">${money(report.feeIn-report.expenseOut)}</b><span>صافي الحركة</span></div>
@@ -1413,7 +1518,7 @@ function vCash(){
       <button class="s" onclick="exportCashReport()">تنزيل تفاصيل الشهر CSV</button>
       <div class="mu">الإيرادات بحسب شهر الدفع عند توفره، والرسوم القديمة تستخدم شهر استحقاقها عند غياب تاريخ دفع قابل للقراءة. المصروفات بحسب تاريخ الصرف. الصافي حركة الشهر وليس رصيد الصندوق الختامي. لا يشمل التقرير تحصيلات المشاريع لأنها لا تُحمّل في تبويب الصندوق لتوفير القراءات.</div>
       <div style="overflow-x:auto"><table class="rt"><tr><th>التاريخ</th><th>البيان</th><th>التفاصيل</th><th>إيراد</th><th>مصروف</th></tr>${reportRows.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.title)}</td><td>${esc(x.detail)}</td><td class="ok">${x.kind==='income'?money(x.amount)+' جنيه':'—'}</td><td class="bad">${x.kind==='expense'?money(x.amount)+' جنيه':'—'}</td></tr>`).join('')||'<tr><td colspan="5" class="mu">لا توجد حركات معتمدة لهذا الشهر</td></tr>'}</table></div>
-    </section>
+    `:`<div class="card"><div class="mu">تقرير الشهر يقرأ صفوف الشهر مرة واحدة عند الطلب.</div><button onclick="cashReportLoad()">تحميل تقرير الشهر</button></div>`}</section>
     <h2>حركة الصندوق</h2>
     <div class="card" style="overflow-x:auto"><table class="rt"><tr><th>التاريخ</th><th>البيان</th><th>التفاصيل</th><th>إيراد</th><th>مصروف</th><th>الحالة</th></tr>${movements.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.title)}</td><td>${esc(x.detail)}</td><td class="ok">${x.kind==='income'?money(x.amount)+' جنيه':'—'}</td><td class="bad">${x.kind==='expense'?money(x.amount)+' جنيه':'—'}</td><td>${x.status}</td></tr>`).join('')||`<tr><td colspan="6" class="mu">لا توجد حركة مالية مسجلة</td></tr>`}</table></div>
     ${auditSection()}
@@ -2215,6 +2320,8 @@ window.addAdm=()=>{
       }
     );
 
+    await putResident(c.user.uid,{name:n,unit:'',username:u,role:role});
+
     alert(
       role==='superadmin'? 'تم إنشاء حساب مدير': 'تم إنشاء حساب أمين صندوق'
     );
@@ -2229,7 +2336,7 @@ const PS={draft:['مسودة','mu'],new:['غير مسدد','bad'],pending:['قي
 const pjTot=a=>a.reduce((s,i)=>s+i.p*i.q,0);
 const pjLine=o=>(o.items||[]).filter(i=>i.q>0).map(i=>i.n+(i.q>1?' × '+i.q:'')).join('، ');
 const pjWa=p=>{let d=String(p||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.length===11&&d.startsWith('0'))d='2'+d;else if(d.length===10&&d.startsWith('1'))d='20'+d;return d.length>=11?d:''};
-const pjUser=u=>{const l=S.users.filter(x=>x.role!=='admin'&&x.unit===u);return l.find(x=>pjWa(x.contactPhone))||l[0]||{}};
+const pjUser=u=>{const l=S.users.filter(x=>x.role!=='admin'&&x.unit===u);return l.find(x=>pjWa(x.contactPhone))||l[0]||{name:ulabel(u)}};
 const pjSort=(a,b)=>a.unit.localeCompare(b.unit,'en',{numeric:true});
 const pjPd=x=>x.status==='paid'||x.status==='done';
 const pjCalc=(o,p)=>{const dr=pjDr[o.id]||{};return(o.kind==='base'?o.items[0].p:0)+(p.addons||[]).reduce((s,a,i)=>s+a.p*(dr[i]||0),0)};
