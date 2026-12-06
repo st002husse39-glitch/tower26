@@ -114,6 +114,7 @@ const month0=()=>new Date().toISOString().slice(0,7);
 const UNITS=[...Array.from({length:8},(_,i)=>({id:'S'+(i+1),label:'الدور الأرضي شقة '+(i+1)+' تجاري',t:'c'})),
  ...Array.from({length:88},(_,i)=>{const f=Math.floor(i/8)+1,a=i%8+1;return{id:f+'-'+a,label:`دور ${f} شقة ${f*10+a}`,t:'r'}})];
 const ulabel=id=>(UNITS.find(u=>u.id===id)||{label:id||'—'}).label;
+const roleLabel=p=>p.role==='superadmin'?'سوبر يوزر':p.role==='admin'?'أمين صندوق':ulabel(p.unit);
 const ST={unpaid:['غير مدفوع','bad'],pending:['قيد المراجعة','wn'],paid:['مدفوع','ok']};
 const RS={new:'جديد',prog:'قيد التنفيذ',done:'تم'};
 let restoring=false;
@@ -438,7 +439,7 @@ function draw(){
   const nAnn=S.ann.filter(a=>a.ts>seen).length;
   const nBell=S.notifs.filter(a=>a.ts>bellSeen).length;
   const tabs=admin?[['ann','الإعلانات'],['dues','الرسوم'],['req','الطلبات'],['exp','المصروفات'],...(superadmin?[['cash','الصندوق'],['vote','التصويت']]:[]),['res','السكان'],['me','حسابي']]:[['ann','الإعلانات'],['dues','رسومي'],['req','الصيانة'],['vote','التصويت'],['me','حسابي']];
-  root.innerHTML=`<div class="row"><h1>🏢 برج 26</h1><span><button class="s" onclick="bellView()">🔔${nBell?`<span class="dot">${nBell}</span>`:''}</button> <button class="s" onclick="out()">خروج</button></span></div><div class="mu">${esc(me.name)} — ${admin?'مدير':ulabel(me.unit)}</div><div id="v"></div><nav>${tabs.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="go('${t[0]}')">${t[1]}${t[0]==='ann'&&nAnn?`<span class="dot">${nAnn}</span>`:''}</button>`).join('')}</nav>`;
+  root.innerHTML=`<div class="row"><h1>🏢 برج 26</h1><span><button class="s" onclick="bellView()">🔔${nBell?`<span class="dot">${nBell}</span>`:''}</button> <button class="s" onclick="out()">خروج</button></span></div><div class="mu">${esc(me.name)} — ${superadmin?'سوبر يوزر':roleLabel(me)}</div><div id="v"></div><nav>${tabs.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="go('${t[0]}')">${t[1]}${t[0]==='ann'&&nAnn?`<span class="dot">${nAnn}</span>`:''}</button>`).join('')}</nav>`;
   ({ann:vAnn,dues:admin?vDuesA:vDues,req:vReq,exp:vExpenses,cash:vCash,vote:vVote,res:vRes,me:vMe}[tab]||vAnn)();
   pendBar();
 }
@@ -2124,7 +2125,7 @@ function admUI(){
           ${esc(a.name)}
           <span class="mu">
             ${esc(a.username)}
-            · ${a.role==='superadmin'?'سوبر يوزر':'مدير'}
+            · ${roleLabel(a)}
           </span>
         </span>
 
