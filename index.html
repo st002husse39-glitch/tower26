@@ -1507,7 +1507,7 @@ window.resetExpenseToPending=id=>{
       reviewedBy:'',
       reviewedByName:'',
       reviewedAt:0,
-      reviewNote:'تم إرجاع المصروف للمراجعة بواسطة السوبر يوزر'
+      reviewNote:'تم إرجاع المصروف للمراجعة بواسطة '+(actorInfo().actorName||'—')
     });
     b.set(doc(collection(db,'auditLog')),auditEntry('expense_reset','expense',id,(x.title||'مصروف')+' · '+(x.amount||0)+' جنيه · كان: '+(x.status==='approved'?'معتمد':'مرفوض')));
     if(x.status==='approved')b.set(doc(db,'settings','cashSummary'),{
