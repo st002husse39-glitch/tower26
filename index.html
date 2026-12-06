@@ -114,7 +114,7 @@ const month0=()=>new Date().toISOString().slice(0,7);
 const UNITS=[...Array.from({length:8},(_,i)=>({id:'S'+(i+1),label:'الدور الأرضي شقة '+(i+1)+' تجاري',t:'c'})),
  ...Array.from({length:88},(_,i)=>{const f=Math.floor(i/8)+1,a=i%8+1;return{id:f+'-'+a,label:`دور ${f} شقة ${f*10+a}`,t:'r'}})];
 const ulabel=id=>(UNITS.find(u=>u.id===id)||{label:id||'—'}).label;
-const roleLabel=p=>p.role==='superadmin'?'سوبر يوزر':p.role==='admin'?'أمين صندوق':ulabel(p.unit);
+const roleLabel=p=>p.role==='superadmin'?'مدير':p.role==='admin'?'أمين صندوق':ulabel(p.unit);
 const ST={unpaid:['غير مدفوع','bad'],pending:['قيد المراجعة','wn'],paid:['مدفوع','ok']};
 const RS={new:'جديد',prog:'قيد التنفيذ',done:'تم'};
 let restoring=false;
@@ -439,7 +439,7 @@ function draw(){
   const nAnn=S.ann.filter(a=>a.ts>seen).length;
   const nBell=S.notifs.filter(a=>a.ts>bellSeen).length;
   const tabs=admin?[['ann','الإعلانات'],['dues','الرسوم'],['req','الطلبات'],['exp','المصروفات'],...(superadmin?[['cash','الصندوق'],['vote','التصويت']]:[]),['res','السكان'],['me','حسابي']]:[['ann','الإعلانات'],['dues','رسومي'],['req','الصيانة'],['vote','التصويت'],['me','حسابي']];
-  root.innerHTML=`<div class="row"><h1>🏢 برج 26</h1><span><button class="s" onclick="bellView()">🔔${nBell?`<span class="dot">${nBell}</span>`:''}</button> <button class="s" onclick="out()">خروج</button></span></div><div class="mu">${esc(me.name)} — ${superadmin?'سوبر يوزر':roleLabel(me)}</div><div id="v"></div><nav>${tabs.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="go('${t[0]}')">${t[1]}${t[0]==='ann'&&nAnn?`<span class="dot">${nAnn}</span>`:''}</button>`).join('')}</nav>`;
+  root.innerHTML=`<div class="row"><h1>🏢 برج 26</h1><span><button class="s" onclick="bellView()">🔔${nBell?`<span class="dot">${nBell}</span>`:''}</button> <button class="s" onclick="out()">خروج</button></span></div><div class="mu">${esc(me.name)} — ${superadmin?'مدير':roleLabel(me)}</div><div id="v"></div><nav>${tabs.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="go('${t[0]}')">${t[1]}${t[0]==='ann'&&nAnn?`<span class="dot">${nAnn}</span>`:''}</button>`).join('')}</nav>`;
   ({ann:vAnn,dues:admin?vDuesA:vDues,req:vReq,exp:vExpenses,cash:vCash,vote:vVote,res:vRes,me:vMe}[tab]||vAnn)();
   pendBar();
 }
@@ -550,7 +550,7 @@ window.M=M;Object.defineProperty(window,'M',{get:()=>M,set:v=>{M=v}});window.dra
 window.duesSetRange=v=>{window.duesAllMonths=(v==='all');if(window.duesAllMonths){duesAll=true;window.duesFilter='pending'}else{window.duesFilter='all'}draw()};
 window.clearDuesFilters=()=>{M=month0();window.duesFilter='all';window.duesUnitFilter='all';window.duesAllMonths=false;draw()};
 window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value}));
-// سجل مراجعات السوبر يوزر: من فعل ماذا ومتى (يُكتب مع نفس العملية، ولا يُعدَّل ولا يُحذف من التطبيق)
+// سجل مراجعات المدير: من فعل ماذا ومتى (يُكتب مع نفس العملية، ولا يُعدَّل ولا يُحذف من التطبيق)
 const actorInfo=()=>({actorUid:auth.currentUser.uid,actorName:String((me&&(me.name||me.username))||'').slice(0,100),actorEmail:String(auth.currentUser.email||'')});
 const auditEntry=(action,kind,targetId,summary)=>({...actorInfo(),action,kind,targetId:String(targetId),summary:String(summary).slice(0,200),at:Date.now()});
 const AUDIT_L={expense_approved:'اعتمد مصروفًا',expense_rejected:'رفض مصروفًا',expense_reset:'أرجع مصروفًا إلى قيد المراجعة',due_reset:'أعاد رسمًا من مدفوع إلى قيد المراجعة'};
@@ -575,7 +575,7 @@ window.auditLoad=async mode=>{
 function auditSection(){
   const a=auditState,rows=a.items;
   const btns=a.loading?'<div class="mu">جاري التحميل...</div>':`<button class="s" onclick="auditLoad('fresh')">${a.loaded?'تحديث: عرض آخر 50 حركة':'عرض آخر 50 حركة'}</button>${a.loaded&&!a.done?`<button class="s" onclick="auditLoad('older')">عرض الأقدم</button>`:''}`;
-  return `<section class="section-card"><div class="section-head"><div><div class="section-kicker">للسوبر يوزر فقط</div><b>سجل مراجعات السوبر يوزر</b></div><div class="mu">اعتماد/رفض/إرجاع المصروفات وإعادة الرسوم للمراجعة. لا يُحمَّل إلا عند الضغط على الزر لتوفير القراءات.</div></div>
+  return `<section class="section-card"><div class="section-head"><div><div class="section-kicker">للمدير فقط</div><b>سجل مراجعات المدير</b></div><div class="mu">اعتماد/رفض/إرجاع المصروفات وإعادة الرسوم للمراجعة. لا يُحمَّل إلا عند الضغط على الزر لتوفير القراءات.</div></div>
   ${btns}
   ${a.loaded?`<div class="mu">المعروض: ${rows.length} حركة${a.done?' (انتهى السجل)':''}</div><div style="overflow-x:auto"><table class="rt"><tr><th>الوقت</th><th>بواسطة</th><th>الإجراء</th><th>التفاصيل</th></tr>${rows.map(x=>`<tr><td>${esc(new Date(x.at||0).toLocaleString('ar-EG'))}</td><td>${esc(x.actorName||'—')}<div class="mu">${esc(x.actorEmail||'')}</div></td><td>${esc(AUDIT_L[x.action]||x.action||'')}</td><td>${esc(x.summary||'')}</td></tr>`).join('')||'<tr><td colspan="4" class="mu">لا توجد إجراءات مسجلة بعد</td></tr>'}</table></div>`:''}</section>`;
 }
@@ -589,7 +589,7 @@ window.setD=(id,s)=>wr(()=>{
 });
 window.confirmCashDue=id=>{
   if(superadmin){
-    return alert('السوبر يوزر لا يملك صلاحية تأكيد الدفع');
+    return alert('المدير لا يملك صلاحية تأكيد الدفع');
   }
 
   const d=S.dues.find(x=>x.id===id);
@@ -1384,7 +1384,7 @@ function vCash(){
     ...report.approvedExpenses.map(x=>({ts:Date.parse(x.spentAt||'')||0,date:x.spentAt||'—',title:x.title||'مصروف',detail:x.description||'',amount:+x.amount||0,kind:'expense',status:'معتمد'}))
   ].sort((a,b)=>a.ts-b.ts);
   $('#v').innerHTML=`
-    <div class="card"><div class="row"><h2>صندوق العمارة</h2><span class="ok">للسوبر يوزر</span></div><div class="mu">ملخص الإيرادات والمصروفات المعتمدة. المصروفات قيد المراجعة أو المرفوضة لا تخصم من الرصيد.</div><hr><b>نسخة بيانات التطبيق</b><div class="mu">تنزيل سجلات Firestore بصيغة JSON. تشمل البيانات التشغيلية والإيصالات المضمّنة، ولا تشمل حسابات الدخول أو كلمات المرور. يُستهلك من قراءة قاعدة البيانات عند التنزيل.</div><button id="firestoreBackupButton" onclick="downloadFirestoreBackup()">تنزيل نسخة بيانات التطبيق (JSON)</button><hr><b>استعادة نسخة</b><div class="mu bad">خطر: تمسح كل بيانات التطبيق الحالية وتستبدلها بمحتوى الملف. لا تعمل إلا أثناء نافذة الاستعادة (قواعد مؤقتة ينشرها المالك). تُنزَّل نسخة أمان أولًا.</div><input type="file" id="firestoreRestoreFile" accept="application/json,.json"><button class="s" onclick="restoreFirestoreBackup()">استعادة من ملف نسخة</button><hr><b>سجل الإكسل</b><div id="syncMark" class="mu"></div><div class="mu">كل اعتماد أو عكس يُسجَّل تلقائيًا في ملف «سجل تطبيق برج 26». الزر التالي يرسل العمليات الحالية مرة واحدة (والمكرر لا يُسجَّل).</div><button class="s" onclick="syncBackfill()">إرسال كل العمليات الحالية للإكسل</button></div>
+    <div class="card"><div class="row"><h2>صندوق العمارة</h2><span class="ok">للمدير</span></div><div class="mu">ملخص الإيرادات والمصروفات المعتمدة. المصروفات قيد المراجعة أو المرفوضة لا تخصم من الرصيد.</div><hr><b>نسخة بيانات التطبيق</b><div class="mu">تنزيل سجلات Firestore بصيغة JSON. تشمل البيانات التشغيلية والإيصالات المضمّنة، ولا تشمل حسابات الدخول أو كلمات المرور. يُستهلك من قراءة قاعدة البيانات عند التنزيل.</div><button id="firestoreBackupButton" onclick="downloadFirestoreBackup()">تنزيل نسخة بيانات التطبيق (JSON)</button><hr><b>استعادة نسخة</b><div class="mu bad">خطر: تمسح كل بيانات التطبيق الحالية وتستبدلها بمحتوى الملف. لا تعمل إلا أثناء نافذة الاستعادة (قواعد مؤقتة ينشرها المالك). تُنزَّل نسخة أمان أولًا.</div><input type="file" id="firestoreRestoreFile" accept="application/json,.json"><button class="s" onclick="restoreFirestoreBackup()">استعادة من ملف نسخة</button><hr><b>سجل الإكسل</b><div id="syncMark" class="mu"></div><div class="mu">كل اعتماد أو عكس يُسجَّل تلقائيًا في ملف «سجل تطبيق برج 26». الزر التالي يرسل العمليات الحالية مرة واحدة (والمكرر لا يُسجَّل).</div><button class="s" onclick="syncBackfill()">إرسال كل العمليات الحالية للإكسل</button></div>
     <div class="g">
       <div class="card"><div class="mu">الرصيد الحالي</div><h1 class="${balance<0?'bad':'ok'}">${money(balance)} جنيه</h1><div class="mu">المبالغ المعتمدة فعليًا</div></div>
       <div class="card"><div class="mu">إجمالي الإيرادات</div><h2 class="ok">${money(income)} جنيه</h2><div class="mu">${incomeRows.length} عملية مدفوعة</div></div>
@@ -1540,7 +1540,7 @@ window.deleteRejectedExpense=id=>{
   });
 };
 window.addExpense=()=>{
-  if(!admin||superadmin)return alert('إدخال المصروفات متاح للمدير العادي فقط');
+  if(!admin||superadmin)return alert('إدخال المصروفات متاح لأمين الصندوق فقط');
   const title=$('#exTitle').value.trim(),amount=+$('#exAmount').value,description=$('#exDescription').value.trim(),spentAt=$('#exSpentAt').value,file=$('#exReceipt').files[0];
   if(!title)return alert('اكتب نوع أو سبب المصروف');
   if(!(amount>0))return alert('أدخل قيمة صحيحة للمصروف');
@@ -1551,7 +1551,7 @@ window.addExpense=()=>{
     const eid=uidg();
     await setDoc(doc(db,'expenses',eid),data);
     pushNotify('expense_new',eid);
-    alert('تم تسجيل المصروف وإرساله إلى السوبر يوزر للمراجعة');
+    alert('تم تسجيل المصروف وإرساله إلى المدير للمراجعة');
     draw();
   });
 };
@@ -2161,13 +2161,9 @@ function admUI(){
       >
 
       <select id="ar">
-        <option value="admin">
-          مدير عادي
-        </option>
+        <option value="admin">إنشاء حساب أمين صندوق</option>
 
-        <option value="superadmin">
-          سوبر يوزر
-        </option>
+        <option value="superadmin">إنشاء حساب مدير</option>
       </select>
 
       <button onclick="addAdm()">
@@ -2219,9 +2215,7 @@ window.addAdm=()=>{
     );
 
     alert(
-      role==='superadmin'
-        ? 'تم إنشاء حساب سوبر يوزر'
-        : 'تم إنشاء حساب مدير'
+      role==='superadmin'? 'تم إنشاء حساب مدير': 'تم إنشاء حساب أمين صندوق'
     );
   });
 };
@@ -2656,7 +2650,7 @@ window.pjRc=id=>{
 
 window.confirmCashProject=id=>{
   if(superadmin){
-    return alert('السوبر يوزر لا يملك صلاحية تأكيد الدفع');
+    return alert('المدير لا يملك صلاحية تأكيد الدفع');
   }
 
   const o=S.po.find(x=>x.id===id);
