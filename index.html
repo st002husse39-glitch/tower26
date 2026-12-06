@@ -71,6 +71,18 @@ table.rt td[data-label]::before,table.pjt td[data-label]::before{content:attr(da
 .lg-foot{text-align:center;font-size:12px;color:#7d786f;padding:14px 0 4px}
 .lg-foot b{color:#d8b96a;font-weight:700}
 </style>
+<style id="tickcss">
+/* شريط طريقة السداد المتحرك */
+.paytick .tick{position:relative;overflow:hidden;margin-top:8px;border-radius:10px;border:1px solid var(--bd);background:linear-gradient(180deg,#f0d59a12,#f0d59a06);padding:8px 0;-webkit-mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent);mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent)}
+.paytick .tick-run{display:inline-flex;white-space:nowrap;animation-name:t26tick;animation-timing-function:linear;animation-iteration-count:infinite;will-change:transform}
+.paytick .tick-item{font-size:14px;font-weight:800;color:var(--pr);padding-inline-end:56px}
+@keyframes t26tick{from{transform:translateX(0)}to{transform:translateX(50%)}}
+@media (prefers-reduced-motion:reduce){
+  .paytick .tick-run{animation:none;white-space:normal;display:block;padding:0 12px}
+  .paytick .tick-item{display:block;padding-inline-end:0;line-height:1.7}
+  .paytick .tick-item[aria-hidden="true"]{display:none}
+}
+</style>
 </head>
 <body>
 <div id="app">جارٍ التحميل…</div>
@@ -455,7 +467,7 @@ window.addAnn=()=>{const t=$('#t').value.trim();if(t)wr(async()=>{const id=uidg(
 
 function vDues(){
   const d=[...S.dues].sort((a,b)=>b.month.localeCompare(a.month)),owe=d.filter(x=>x.status==='unpaid').reduce((s,x)=>s+(+x.amount||0),0);
-  $('#v').innerHTML=`<div class="card"><div class="mu">المتبقي عليك</div><h1 class="${owe?'bad':'ok'}">${owe} جنيه</h1></div>${S.set.text?`<div class="card"><b>طريقة السداد</b><div>${esc(S.set.text).replace(/\n/g,'<br>')}</div></div>`:''}`+(d.map(x=>`<div class="card"><div class="row"><span>${esc(x.month)} · ${esc(x.amount)} جنيه</span><b class="${x._pw?'bad':ST[x.status][1]}">${x._pw?'⏳ لم يُرسل بعد':ST[x.status][0]}</b></div>${x.status==='unpaid'?`<button onclick="pick('${x.id}')">📷 رفع إيصال التحويل</button>`:''}</div>`).join('')||'<div class="mu">لا توجد رسوم</div>')+'<input id="f" type="file" accept="image/*" hidden>';
+  $('#v').innerHTML=`<div class="card"><div class="mu">المتبقي عليك</div><h1 class="${owe?'bad':'ok'}">${owe} جنيه</h1></div>${S.set.text?`<div class="card paytick"><b>طريقة السداد</b><div class="tick" aria-label="${esc(S.set.text)}"><div class="tick-run" style="animation-duration:${Math.max(14,Math.min(38,Math.round(String(S.set.text).length/5)))}s"><span class="tick-item">${esc(S.set.text)}</span><span class="tick-item" aria-hidden="true">${esc(S.set.text)}</span></div></div></div>`:''}`+(d.map(x=>`<div class="card"><div class="row"><span>${esc(x.month)} · ${esc(x.amount)} جنيه</span><b class="${x._pw?'bad':ST[x.status][1]}">${x._pw?'⏳ لم يُرسل بعد':ST[x.status][0]}</b></div>${x.status==='unpaid'?`<button onclick="pick('${x.id}')">📷 رفع إيصال التحويل</button>`:''}</div>`).join('')||'<div class="mu">لا توجد رسوم</div>')+'<input id="f" type="file" accept="image/*" hidden>';
 }
 let pid=null;
 window.pick=id=>{pid=id;const f=$('#f');f.value='';f.onchange=()=>f.files[0]&&upload(f.files[0]);f.click()};
