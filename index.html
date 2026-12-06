@@ -85,10 +85,11 @@ table.rt td[data-label]::before,table.pjt td[data-label]::before{content:attr(da
 </style>
 <style id="t26introCSS">
 html.t26introOn,html.t26introOn body{background:#000!important}
-#t26intro{position:fixed;inset:0;z-index:2147483000;background:#000;display:flex;align-items:center;justify-content:center;transition:opacity .5s ease;opacity:1}
+#t26intro{position:fixed;inset:0;z-index:2147483000;background:#000;display:flex;align-items:center;justify-content:center;transition:opacity .3s ease;opacity:1}
 #t26intro.t26hide{opacity:0;pointer-events:none}
-#t26intro video{width:100%;height:100%;object-fit:contain;display:block;background:#000}
-</style></head>
+#t26intro video{width:100%;height:100%;object-fit:contain;display:block;background:#000;transition:opacity .25s linear}
+#t26intro.t26vidhide video{opacity:0}
+</style></style></head>
 <body><div id="t26intro"><video id="t26introV" muted playsinline autoplay preload="auto" disablepictureinpicture></video></div>
 <script id="t26introJS">
 (function(){
@@ -96,15 +97,19 @@ html.t26introOn,html.t26introOn body{background:#000!important}
   if(!o||!v){return}
   document.documentElement.classList.add('t26introOn');
   var done=false,srcSet=false,started=false;
+  function remove(){try{if(o&&o.parentNode){o.parentNode.removeChild(o)}document.documentElement.classList.remove('t26introOn')}catch(e){}}
   function fin(){if(done){return}done=true;
-    try{o.classList.add('t26hide')}catch(e){}
-    setTimeout(function(){try{if(o&&o.parentNode){o.parentNode.removeChild(o)}document.documentElement.classList.remove('t26introOn')}catch(e){}},650)}
-  function kill(){done=true;try{if(o&&o.parentNode){o.parentNode.removeChild(o)}document.documentElement.classList.remove('t26introOn')}catch(e){}}
+    try{o.classList.add('t26vidhide')}catch(e){}
+    setTimeout(function(){try{o.classList.add('t26hide')}catch(e){}setTimeout(remove,350)},250)}
+  function skip(){if(done){return}done=true;
+    try{o.style.transition='opacity .12s ease';o.classList.add('t26hide')}catch(e){}
+    setTimeout(remove,140)}
+  function kill(){done=true;remove()}
   v.addEventListener('ended',fin);
   v.addEventListener('playing',function(){started=true});
   v.addEventListener('error',function(){if(srcSet){kill()}});
-  o.addEventListener('click',fin);
-  o.addEventListener('touchstart',fin,{passive:true});
+  o.addEventListener('click',skip);
+  o.addEventListener('touchstart',skip,{passive:true});
   v.addEventListener('loadeddata',function(){var p=v.play();if(p&&p.catch){p.catch(kill)}});
   Promise.all([fetch('intro.b64'),fetch('intro2.b64')]).then(function(rs){
     for(var i=0;i<rs.length;i++){if(!rs[i].ok){throw new Error('x')}}
@@ -118,7 +123,7 @@ html.t26introOn,html.t26introOn body{background:#000!important}
   setTimeout(function(){if(!done&&!srcSet){kill()}},9000);
   setTimeout(function(){if(!done&&!started){kill()}},15000);
 })();
-</script>
+</script></script>
 <div id="app">جارٍ التحميل…</div>
 <div id="ov" onclick="this.style.display='none'"><img id="oi"></div>
 <script type="module">
