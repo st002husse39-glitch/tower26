@@ -2645,7 +2645,7 @@ function pjAdminProj(){
   const dlv=(rep.secs||[]).filter(s=>s.name==='قائمة التسليم');
   const repMain={title:rep.title,sum:rep.sum,secs:(rep.secs||[]).filter(s=>s.name!=='قائمة التسليم')};
   return pjView(repMain)+pjCostBox(p)
-   +`<details class="pjd"><summary><b>📦 قائمة التسليم</b> <span class="mu">(${dlv.reduce((a,s)=>a+((s.rows||[]).length),0)})</span></summary><div class="pjd-body">${dlv.map(s=>pjTbl(s)).join('')||'<div class="mu">لا توجد طلبات بانتظار التسليم</div>'}</div></details>`
+   +`<details class="pjd"><summary><b>📦 قائمة التسليم</b> <span class="mu">(${dlv.reduce((a,s)=>a+((s.rows||[]).length),0)})</span></summary><div class="pjd-body">${dlv.map(s=>pjTbl({...s,name:''})).join('')||'<div class="mu">لا توجد طلبات بانتظار التسليم</div>'}</div></details>`
    +`<details class="pjd noprint"><summary><b>🗂️ إدارة الطلبات</b> <span class="mu">(${allN})</span></summary><div class="pjd-body"><select onchange="pjFilt(this.value)">${fl.map(f=>`<option value="${f[0]}" ${pjFl===f[0]?'selected':''}>${f[1]}</option>`).join('')}</select>${cards}</div></details>`;
 }
 window.pjFilt=v=>{pjFl=v;pjRe()};
