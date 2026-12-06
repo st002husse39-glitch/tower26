@@ -38,7 +38,7 @@ nav button.on{color:var(--pr);font-weight:700}
 .section-head b{font-size:19px;font-weight:800}.section-head .mu{max-width:70%;line-height:1.5}
 .section-kicker{color:var(--pr);font-size:13px;font-weight:800;margin-bottom:2px}
 .filter-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.filter-grid label,.field-label{display:block;color:var(--mu);font-size:14px;font-weight:700;margin-bottom:3px}
-.due-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}.due-stat{border:1px solid var(--bd);border-radius:14px;padding:12px;text-align:center;background:var(--bg)}.due-stat b{display:block;font-size:25px;line-height:1.2;font-weight:900}.due-stat span{font-size:13px;color:var(--mu);font-weight:700}
+.due-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}.due-stat{border:1px solid var(--bd);border-radius:14px;padding:12px;text-align:center;background:var(--bg);font:inherit;color:inherit;cursor:pointer;-webkit-appearance:none;appearance:none;transition:box-shadow .12s,border-color .12s}.due-stat:hover{border-color:var(--pr)}.due-stat.on{border-color:var(--pr);box-shadow:0 0 0 2px var(--pr) inset;background:var(--card)}.due-stat.on span{color:var(--pr);font-weight:800}.due-stat b{display:block;font-size:25px;line-height:1.2;font-weight:900}.due-stat span{font-size:13px;color:var(--mu);font-weight:700}
 .due-item{border:1px solid var(--bd);border-radius:15px;padding:14px;margin:10px 0;background:var(--card)}.due-item-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.due-amount{font-size:19px;font-weight:900}.due-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.due-actions button{width:auto;margin:0}
 @media(max-width:520px){.filter-grid{grid-template-columns:1fr}.due-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.due-stat{padding:9px 4px}.due-stat b{font-size:20px}.section-head{display:block}.section-head .mu{max-width:none}}
 /* تجاوب مع كل المقاسات: الجداول تتحول إلى بطاقات على الجوال، والعرض يتسع على التابلت */
@@ -365,7 +365,7 @@ async function cleanupOldReceipts(uid,profile){
 let auditState={items:[],cursor:null,loading:false,done:false,loaded:false};
 function clearDataFeeds(){
   feedUnsubs.forEach(f=>f());feedUnsubs=[];loadedFeeds.clear();ready={};auditState={items:[],cursor:null,loading:false,done:false,loaded:false};
-  S.ann=[];S.dues=[];S.req=[];S.polls=[];S.votes=[];S.legacyVotes=[];S.duesPending=[];duesAll=false;duesStops={};lvStops={};S.pollFeedback=[];S.myPollFeedback=[];S.users=[];S.expenses=[];S.set={};S.cashSummary={approvedExpenses:0};delete S.cashSummaryError;
+  S.ann=[];S.dues=[];S.req=[];S.polls=[];S.votes=[];S.legacyVotes=[];S.duesPending=[];duesAll=false;duesStops={};lvStops={};S.pollFeedback=[];S.myPollFeedback=[];S.users=[];resDocOn=false;resDocBusy=false;S.expenses=[];S.set={};S.cashSummary={approvedExpenses:0};delete S.cashSummaryError;
 }
 function sub(key,q,onNew){
   if(loadedFeeds.has(key))return;
@@ -410,7 +410,42 @@ function watchDoc(key,ref){
   });
   feedUnsubs.push(stop);
 }
-function subResidents(){sub('users',collection(db,'users'))}
+/* ===== مستند أسماء السكان: قراءة واحدة بدل قراءة كل الحسابات ===== */
+const RES_F=['name','unit','username','role','residentType','ownerName','ownerPhone','tenantName','tenantPhone','contactPhone'];
+function resEntry(u){const o={};RES_F.forEach(f=>{const v=u&&u[f];if(v!==undefined&&v!==null&&v!=='')o[f]=v});return o}
+function resMapOf(list){const m={};list.forEach(u=>{if(u&&u.id)m[u.id]=resEntry(u)});return m}
+const resDocRef=()=>doc(db,'settings','residents');
+async function resDocSaveMap(m){await setDoc(resDocRef(),{updatedAt:Date.now(),map:m})}
+async function resDocPatch(id,u){try{await setDoc(resDocRef(),{updatedAt:Date.now(),map:{[id]:resEntry(u)}},{merge:true})}catch(e){console.warn('resDoc patch',e&&e.code)}}
+async function resDocDel(id){try{await updateDoc(resDocRef(),{updatedAt:Date.now(),map:{[id]:deleteField()}})}catch(e){console.warn('resDoc del',e&&e.code)}}
+let resDocOn=false,resDocBusy=false,resDocBuilding=false;
+function subResidents(){
+  if(resDocOn||resDocBusy)return;
+  resDocBusy=true;
+  (async()=>{
+    let ok=false;
+    try{
+      const s=await getDoc(resDocRef());
+      const m=s.exists()?((s.data()||{}).map):null;
+      if(m&&typeof m==='object'&&Object.keys(m).length){
+        resDocOn=true;ok=true;
+        S.users=Object.keys(m).map(k=>Object.assign({id:k},m[k]));
+        draw();
+      }
+    }catch(e){console.warn('resDoc read',e&&e.code)}
+    finally{resDocBusy=false}
+    if(ok)return;
+    sub('users',collection(db,'users'));
+    if(superadmin)resDocBuild();
+  })();
+}
+function resDocBuild(t){
+  t=t||0;
+  if(resDocBuilding||resDocOn)return;
+  if(!(S.users&&S.users.length)){if(t<40)setTimeout(()=>resDocBuild(t+1),500);return}
+  resDocBuilding=true;
+  resDocSaveMap(resMapOf(S.users)).catch(e=>console.warn('resDoc build',e&&e.code)).finally(()=>{resDocBuilding=false});
+}
 /* ===== ملخصات بالتجميع بدل قراءة كل صفوف الرسوم ===== */
 const DUE_ST=['paid','pending','unpaid'];
 async function duesAggFetch(scope){
@@ -562,7 +597,7 @@ window.go=t=>{
 
   draw();
 };
-window.del=(c,id)=>{if(confirm('تأكيد الحذف؟'))wr(async()=>{await deleteDoc(doc(db,c,id))})};
+window.del=(c,id)=>{if(confirm('تأكيد الحذف؟'))wr(async()=>{await deleteDoc(doc(db,c,id));if(c==='users')await resDocDel(id)})};
 
 function vAnn(){
   const a=[...S.ann].sort((x,y)=>y.ts-x.ts);
@@ -590,7 +625,7 @@ function vDuesA(){
   const rowsReady=S.duesRowsScope===scope;
   const agg=(S.duesAgg&&S.duesAgg.scope===scope)?S.duesAgg:null;
   const l=rowsReady?(allM?S.dues:S.dues.filter(x=>x.month===M)):[];
-  const filter=(allM&&(window.duesFilter||'all')==='all')?'pending':(window.duesFilter||'all');
+  const filter=window.duesFilter===undefined?(allM?'pending':'all'):window.duesFilter;
   const unitFilter=window.duesUnitFilter||'all';
   const filtered=l.filter(x=>(filter==='all'||x.status===filter)&&(unitFilter==='all'||x.unit===unitFilter));
   const n=s=>rowsReady?l.filter(x=>x.status===s).length:(agg&&agg[s]?agg[s].n:0);
@@ -635,13 +670,13 @@ function vDuesA(){
         <div><label>شهر العرض</label><input id="m" type="month" value="${M}" onchange="window.duesAllMonths=false;M=this.value;draw()"${allM?' disabled':''}></div>
         <div><label>نطاق العرض</label><select onchange="duesSetRange(this.value)"><option value="month"${allM?'':' selected'}>الشهر المحدد فقط (افتراضي)</option><option value="all"${allM?' selected':''}>كل الشهور</option></select></div>
         <div><label>الوحدة</label><select onchange="window.duesUnitFilter=this.value;draw()"><option value="all" ${unitFilter==='all'?'selected':''}>كل الوحدات</option>${UNITS.map(u=>`<option value="${u.id}" ${unitFilter===u.id?'selected':''}>${u.label}</option>`).join('')}</select></div>
-        <div><label>حالة الرسم</label><select onchange="window.duesFilter=this.value;draw()">${allM?'':'<option value="all" '+(filter==='all'?'selected':'')+'>كل الحالات</option>'}<option value="pending" ${filter==='pending'?'selected':''}>قيد المراجعة</option><option value="paid" ${filter==='paid'?'selected':''}>مدفوع</option><option value="unpaid" ${filter==='unpaid'?'selected':''}>غير مدفوع</option></select></div>
+        <div><label>حالة الرسم</label><select onchange="window.duesFilter=this.value;draw()">${'<option value="all" '+(filter==='all'?'selected':'')+'>كل الحالات</option>'}<option value="pending" ${filter==='pending'?'selected':''}>قيد المراجعة</option><option value="paid" ${filter==='paid'?'selected':''}>مدفوع</option><option value="unpaid" ${filter==='unpaid'?'selected':''}>غير مدفوع</option></select></div>
       </div>
       <button class="s" onclick="clearDuesFilters()">مسح الفلاتر</button>
       <div class="due-stats">
-        <div class="due-stat"><b class="ok">${n('paid')}</b><span>مدفوع</span></div>
-        <div class="due-stat"><b class="wn">${n('pending')}</b><span>قيد المراجعة</span></div>
-        <div class="due-stat"><b class="bad">${n('unpaid')}</b><span>غير مدفوع</span></div>
+        <button type="button" class="due-stat${filter==='paid'?' on':''}" onclick="duesStatFilter('paid')" aria-pressed="${filter==='paid'}"><b class="ok">${n('paid')}</b><span>مدفوع</span></button>
+        <button type="button" class="due-stat${filter==='pending'?' on':''}" onclick="duesStatFilter('pending')" aria-pressed="${filter==='pending'}"><b class="wn">${n('pending')}</b><span>قيد المراجعة</span></button>
+        <button type="button" class="due-stat${filter==='unpaid'?' on':''}" onclick="duesStatFilter('unpaid')" aria-pressed="${filter==='unpaid'}"><b class="bad">${n('unpaid')}</b><span>غير مدفوع</span></button>
       </div>
     </section>
 
@@ -660,7 +695,7 @@ function vDuesA(){
 
 window.M=M;Object.defineProperty(window,'M',{get:()=>M,set:v=>{M=v}});window.draw=draw;
 window.duesSetRange=v=>{window.duesAllMonths=(v==='all');if(window.duesAllMonths){duesAll=true;window.duesFilter='pending'}else{window.duesFilter='all'}draw()};
-window.clearDuesFilters=()=>{M=month0();window.duesFilter='all';window.duesUnitFilter='all';window.duesAllMonths=false;draw()};
+window.clearDuesFilters=()=>{M=month0();window.duesFilter='all';window.duesUnitFilter='all';window.duesAllMonths=false;draw()};window.duesStatFilter=s=>{const am=!!window.duesAllMonths;const cur=window.duesFilter===undefined?(am?'pending':'all'):window.duesFilter;window.duesFilter=(cur===s?'all':s);draw()};
 window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value}));
 // سجل مراجعات المدير: من فعل ماذا ومتى (يُكتب مع نفس العملية، ولا يُعدَّل ولا يُحذف من التطبيق)
 const stripEmoji=s=>String(s||'').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{1F1E6}-\u{1F1FF}]/gu,' ').replace(/\s+/g,' ').trim();
@@ -1104,6 +1139,12 @@ window.addRes=()=>{
       }
     );
 
+    await resDocPatch(c.user.uid,{
+      name:displayName,unit:unit,username:username,role:'user',
+      residentType:residentType,ownerName:ownerName,ownerPhone:ownerPhone,
+      tenantName:tenantName,tenantPhone:tenantPhone
+    });
+
     
 
     alert('تم إنشاء حساب الساكن بنجاح');
@@ -1184,6 +1225,12 @@ window.editResident=async(id)=>{
         tenantPhone:tenantPhone.trim()
       }
     );
+
+    await resDocPatch(id,{
+      name:residentType==='tenant'?tenantName.trim():ownerName.trim(),
+      residentType:residentType,ownerName:ownerName.trim(),ownerPhone:ownerPhone.trim(),
+      tenantName:tenantName.trim(),tenantPhone:tenantPhone.trim()
+    });
 
     
 
@@ -2098,7 +2145,7 @@ window.setContact=id=>{
   const v=prompt('رقم هاتف التواصل (مثال: 01012345678)',(u&&u.contactPhone)||'');
   if(v===null)return;
   if(v.trim()&&!waNum(v))return alert('الرقم غير صحيح');
-  wr(()=>updateDoc(doc(db,'users',id),{contactPhone:v.trim()}));
+  wr(async()=>{await updateDoc(doc(db,'users',id),{contactPhone:v.trim()});const cu=S.users.find(x=>x.id===id);await resDocPatch(id,Object.assign({},cu||{},{contactPhone:v.trim()}));});
 };
 function injectContact(){
   document.querySelectorAll('#v button.d').forEach(b=>{
