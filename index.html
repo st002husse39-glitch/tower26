@@ -416,8 +416,8 @@ function resEntry(u){const o={};RES_F.forEach(f=>{const v=u&&u[f];if(v!==undefin
 function resMapOf(list){const m={};list.forEach(u=>{if(u&&u.id)m[u.id]=resEntry(u)});return m}
 const resDocRef=()=>doc(db,'settings','residents');
 async function resDocSaveMap(m){await setDoc(resDocRef(),{updatedAt:Date.now(),map:m})}
-async function resDocPatch(id,u){try{await setDoc(resDocRef(),{updatedAt:Date.now(),map:{[id]:resEntry(u)}},{merge:true})}catch(e){console.warn('resDoc patch',e&&e.code)}}
-async function resDocDel(id){try{await updateDoc(resDocRef(),{updatedAt:Date.now(),map:{[id]:deleteField()}})}catch(e){console.warn('resDoc del',e&&e.code)}}
+async function resDocPatch(id,u){const v=resEntry(u);try{await updateDoc(resDocRef(),{updatedAt:Date.now(),['map.'+id]:v})}catch(e){try{await setDoc(resDocRef(),{updatedAt:Date.now(),map:{[id]:v}},{merge:true})}catch(e2){console.warn('resDoc patch',e2&&e2.code)}}}
+async function resDocDel(id){try{await updateDoc(resDocRef(),{updatedAt:Date.now(),['map.'+id]:deleteField()})}catch(e){console.warn('resDoc del',e&&e.code)}}
 let resDocOn=false,resDocBusy=false,resDocBuilding=false;
 function subResidents(){
   if(resDocOn||resDocBusy)return;
