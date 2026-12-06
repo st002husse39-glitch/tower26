@@ -83,8 +83,38 @@ table.rt td[data-label]::before,table.pjt td[data-label]::before{content:attr(da
   .paytick .tick-item[aria-hidden="true"]{display:none}
 }
 </style>
-</head>
-<body>
+<style id="t26introCSS">
+html.t26introOn,html.t26introOn body{background:#000!important}
+#t26intro{position:fixed;inset:0;z-index:2147483000;background:#000;display:flex;align-items:center;justify-content:center;transition:opacity .5s ease;opacity:1}
+#t26intro.t26hide{opacity:0;pointer-events:none}
+#t26intro video{width:100%;height:100%;object-fit:contain;display:block;background:#000}
+</style></head>
+<body><div id="t26intro"><video id="t26introV" muted playsinline autoplay preload="auto" disablepictureinpicture></video></div>
+<script id="t26introJS">
+(function(){
+  var o=document.getElementById('t26intro'),v=document.getElementById('t26introV');
+  if(!o||!v){return}
+  document.documentElement.classList.add('t26introOn');
+  var done=false,srcSet=false;
+  function fin(){if(done){return}done=true;
+    try{o.classList.add('t26hide')}catch(e){}
+    setTimeout(function(){try{if(o&&o.parentNode){o.parentNode.removeChild(o)}document.documentElement.classList.remove('t26introOn')}catch(e){}},650)}
+  function kill(){done=true;try{if(o&&o.parentNode){o.parentNode.removeChild(o)}document.documentElement.classList.remove('t26introOn')}catch(e){}}
+  v.addEventListener('ended',fin);
+  v.addEventListener('error',function(){if(srcSet){kill()}});
+  o.addEventListener('click',fin);
+  o.addEventListener('touchstart',fin,{passive:true});
+  v.addEventListener('loadeddata',function(){var p=v.play();if(p&&p.catch){p.catch(kill)}});
+  fetch('intro.b64').then(function(r){if(!r.ok){throw new Error('x')}return r.text()}).then(function(t){
+    var x=t.replace(/[^A-Za-z0-9+/=]/g,''),b=atob(x),u=new Uint8Array(b.length);
+    for(var i=0;i<b.length;i++){u[i]=b.charCodeAt(i)}
+    v.src=URL.createObjectURL(new Blob([u],{type:'video/mp4'}));srcSet=true;
+    var p=v.play();if(p&&p.catch){p.catch(kill)}
+  }).catch(kill);
+  setTimeout(function(){if(!done&&!srcSet){kill()}},6000);
+  setTimeout(kill,12000);
+})();
+</script>
 <div id="app">جارٍ التحميل…</div>
 <div id="ov" onclick="this.style.display='none'"><img id="oi"></div>
 <script type="module">
