@@ -2641,7 +2641,12 @@ function pjAdminProj(){
     const st=PS[o.status]||[o.status||'حالة غير معروفة','mu'],u=pjUser(o.unit);
     return `<div class="card"><div class="row"><b>${esc(ulabel(o.unit))}${u.name?' — '+esc(u.name):''}</b><b class="${st[1]}">${st[0]}</b></div><div>${esc(pjLine(o))}</div><div class="mu">${o.kind==='base'?'الطلب الأساسي':'طلب إضافات'} · الإجمالي <b>${o.total}</b> جنيه</div><div>${o.receipt?`<button class="s" onclick="pjRc('${o.id}')">عرض الإيصال</button>`:''}${!superadmin&&(o.status==='new'||o.status==='pending')?`<button class="s" onclick="confirmCashProject('${o.id}')">✓ تأكيد استلام المبلغ</button>`:''}${!superadmin&&o.status==='pending'?`<button class="s" onclick="pjSet('${o.id}','new')">✕ رفض الإيصال</button>`:''}${o.status==='paid'?`<button class="s" onclick="pjSet('${o.id}','done')">📦 تأكيد التسليم/التنفيذ</button>`:''}${superadmin&&o.status==='paid'?`<button class="d" onclick="confirmProjectReset('${o.id}')">إعادة إلى قيد المراجعة</button>`:''}</div></div>`;
   }).join('')||'<div class="mu">لا توجد طلبات</div>';
-  return pjView(pjRep())+pjCostBox(p)+`<div class="noprint"><h2>إدارة الطلبات</h2><select onchange="pjFilt(this.value)">${fl.map(f=>`<option value="${f[0]}" ${pjFl===f[0]?'selected':''}>${f[1]}</option>`).join('')}</select>${cards}</div>`;
+  const rep=pjRep(),allN=S.po.filter(x=>x.pid===p.id&&x.status!=='cancelled').length;
+  const dlv=(rep.secs||[]).filter(s=>s.name==='قائمة التسليم');
+  const repMain={title:rep.title,sum:rep.sum,secs:(rep.secs||[]).filter(s=>s.name!=='قائمة التسليم')};
+  return pjView(repMain)+pjCostBox(p)
+   +`<details class="pjd"><summary><b>📦 قائمة التسليم</b> <span class="mu">(${dlv.reduce((a,s)=>a+((s.rows||[]).length),0)})</span></summary><div class="pjd-body">${dlv.map(s=>pjTbl(s)).join('')||'<div class="mu">لا توجد طلبات بانتظار التسليم</div>'}</div></details>`
+   +`<details class="pjd noprint"><summary><b>🗂️ إدارة الطلبات</b> <span class="mu">(${allN})</span></summary><div class="pjd-body"><select onchange="pjFilt(this.value)">${fl.map(f=>`<option value="${f[0]}" ${pjFl===f[0]?'selected':''}>${f[1]}</option>`).join('')}</select>${cards}</div></details>`;
 }
 window.pjFilt=v=>{pjFl=v;pjRe()};
 window.pjRc=id=>{
@@ -3047,7 +3052,7 @@ labelTables();
 #instbar .ix{position:absolute;top:6px;left:8px;right:auto;width:auto;background:none;border:0;color:#9aa4b0;font-size:20px;line-height:1;cursor:pointer;padding:4px 6px}
 body.inst-on #app{padding-bottom:150px}
 body.inst-on .lg{padding-bottom:130px}
-</style>
+.pjd{margin:10px 0}.pjd>summary{cursor:pointer;padding:12px;background:#fff;border-radius:12px;list-style:none;display:flex;justify-content:space-between;align-items:center;box-shadow:0 1px 3px #0001}.pjd>summary::-webkit-details-marker{display:none}.pjd>summary::after{content:'▾';font-size:14px;opacity:.6}.pjd[open]>summary::after{content:'▴'}.pjd-body{margin-top:8px}</style>
 <div id="instbar" role="dialog" aria-live="polite"></div>
 
 <script id="instjs">(function(){
