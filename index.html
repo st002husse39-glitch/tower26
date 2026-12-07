@@ -26,7 +26,7 @@ nav button.on{color:var(--pr);font-weight:700}
 .dot{position:absolute;top:2px;inset-inline-end:6px;background:var(--bad);color:#fff;border-radius:9px;font-size:11px;padding:0 5px}
 /* ===== الشاشة الرئيسية: كروت الأقسام ===== */
 .hm-title{font-size:15px;font-weight:800;color:var(--mu);margin:16px 0 4px}
-.hm-grp{font-size:13px;font-weight:800;color:var(--pr);margin:24px 0 8px;letter-spacing:.2px}
+.hm-grp{grid-column:1/-1;font-size:13px;font-weight:800;color:var(--pr);margin:16px 0 0;letter-spacing:.2px}
 .hm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
 .hm-card{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:8px;width:100%;margin:0;min-height:144px;padding:16px 8px 16px;background:var(--card);border:1px solid var(--bd);border-radius:16px;color:var(--tx);font:inherit;font-weight:700;text-align:center;cursor:pointer;-webkit-appearance:none;appearance:none;box-shadow:0 2px 8px #0000000a;transition:border-color .12s,box-shadow .12s,transform .08s}
 .hm-card:hover{border-color:var(--pr);box-shadow:0 4px 16px #00000014}
@@ -659,13 +659,14 @@ function hmGroups(){
 }
 function vHome(){
   const B=hmBadges();
-  let h='<div class="hm-title">اختر القسم</div>';
+  let h='<div class="hm-title">اختر القسم</div><div class="hm-grid">';
   hmGroups().forEach(g=>{
-    h+='<div class="hm-grp">'+g[0]+'</div><div class="hm-grid">'+g[1].map(c=>{
+    h+='<div class="hm-grp">'+g[0]+'</div>'+g[1].map(c=>{
       const id=c[0],name=c[1],n=B[id]||0;
       return '<button class="hm-card" onclick="go(\''+id+'\')"><span class="hm-ic">'+(HM_SVG[id]||'')+'</span><span class="hm-name">'+name+'</span>'+(n?'<span class="hm-badge">'+(n>99?'99+':n)+'</span>':'')+'</button>';
-    }).join('')+'</div>';
+    }).join('');
   });
+  h+='</div>';
   const v=document.getElementById('v');
   if(v)v.innerHTML=h;
 }
