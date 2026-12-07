@@ -753,7 +753,7 @@ window.duesSetMonth=v=>{
   duesPageReset();duesAggErr='';S.duesAgg=null;draw();
 };
 window.clearDuesFilters=()=>{M=month0();duesAll=false;window.duesFilter='pending';window.duesUnitFilter='all';duesPageReset();duesAggErr='';S.duesAgg=null;if(S.duesRowsScope&&S.duesRowsScope!=='all')S.duesRowsScope=null;draw()};
-window.duesStatFilter=s=>{const cur=window.duesFilter||'pending';const next=(cur===s?'pending':s);if(next===cur)return;window.duesFilter=next;if(duesAll){const opened=!!duesPage.st;duesPageReset();draw();if(opened)duesPageFetch(next);return}draw()};
+window.duesStatFilter=s=>{const cur=window.duesFilter||'pending';const next=(cur===s?'pending':s);if(next===cur)return;window.duesFilter=next;if(duesAll){duesPageReset();draw();duesPageFetch(next);return}draw()};
 window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value}));
 // سجل مراجعات المدير: من فعل ماذا ومتى (يُكتب مع نفس العملية، ولا يُعدَّل ولا يُحذف من التطبيق)
 const stripEmoji=s=>String(s||'').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{1F1E6}-\u{1F1FF}]/gu,' ').replace(/\s+/g,' ').trim();
