@@ -239,7 +239,7 @@ async function nFlushLoop(){
   for(;;){
     const q=nq();if(!q.length)break;const it=q[0];
     const idToken=await auth.currentUser.getIdToken();
-    const r=await fetch(NOTIFY_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},redirect:'follow',body:JSON.stringify({event:it.event,ref:it.ref,idToken})});
+    const r=await fetch(NOTIFY_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},redirect:'follow',keepalive:true,body:JSON.stringify({event:it.event,ref:it.ref,idToken})});
     const j=await r.json();
     if(j&&j.ok){nqSet(nq().filter(x=>x.id!==it.id));continue}
     if(['shape','token','role','doc','auth'].includes(j&&j.err)||++it.tries>=3){nqSet(nq().filter(x=>x.id!==it.id));continue}
@@ -248,16 +248,18 @@ async function nFlushLoop(){
 }
 // قفل بين التابات: يمنع نسختين من التطبيق من تفريغ نفس الطابور فيبعتوا نفس الإشعار مرتين
 async function nFlush(){
-  if(nBusy||!navigator.onLine||!auth.currentUser||!NOTIFY_URL)return;nBusy=true;
+  if(!navigator.onLine||!auth.currentUser||!NOTIFY_URL)return;
+  if(nBusy){setTimeout(nFlush,1500);return}
+  nBusy=true;
   try{
     if(navigator.locks&&navigator.locks.request){
-      await navigator.locks.request('t26notifyq',{ifAvailable:true},async l=>{if(l)await nFlushLoop()});
+      await navigator.locks.request('t26notifyq',async()=>{await nFlushLoop()});
     }else{
       await nFlushLoop();
     }
   }catch(e){}finally{nBusy=false}
 }
-window.addEventListener('online',nFlush);setInterval(nFlush,60000);
+window.addEventListener('online',nFlush);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')nFlush()});setInterval(nFlush,5000);
 let bellSeen=+(localStorage.getItem('bellSeen')||0);
 window.bellView=()=>{
   bellSeen=Date.now();localStorage.setItem('bellSeen',String(bellSeen));
