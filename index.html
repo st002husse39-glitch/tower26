@@ -571,7 +571,6 @@ function startData(){
     if(superadmin)sub('pollFeedback',c('pollFeedback'));
     else sub('myPollFeedback',query(c('pollFeedback'),where('uid','==',auth.currentUser.uid)));
   }else if(tab==='exp'&&admin){
-    expFormOpen=false;
     subExpenses();expAggLoad();if(superadmin)expLoadPending()
   }else if(tab==='cash'&&superadmin){
     cashLoad();sub('expenses',c('expenses'));
@@ -638,6 +637,7 @@ window.go=t=>{
     return draw();
   }
 
+  if(t!=='exp')expFormOpen=false;
   tab=t;closeOtherTabFeeds(t);
 
   if(t==='ann'){
@@ -1900,11 +1900,12 @@ function vExpenses(){
     return;
   }
   $('#v').innerHTML=`
-    ${expToolbar()}
     ${expFormOpen?`<div class="card"><div class="row"><h2>إدخال مصروف</h2><button class="s" onclick="expFormToggle(false)">إغلاق ✕</button></div>
       <input id="exTitle" placeholder="نوع المصروف، مثل: فاتورة كهرباء أو صيانة"><input id="exAmount" type="number" min="0.01" step="0.01" placeholder="قيمة المصروف بالجنيه"><textarea id="exDescription" rows="3" placeholder="تفاصيل المصروف أو سبب الدفع"></textarea>
       <div class="mu">تاريخ المصروف</div><input id="exSpentAt" type="date" value="${new Date().toISOString().slice(0,10)}"><div class="mu">صورة الإيصال (اختياري)</div><input id="exReceipt" type="file" accept="image/*"><button onclick="addExpense()">حفظ المصروف للمراجعة</button><button class="s" onclick="expFormToggle(false)">إلغاء</button>
-    </div>`:`<div class="card"><button onclick="expFormToggle(true)">+ إضافة مصروف</button><div class="mu">اضغط لإدخال مصروف جديد</div></div>`}<h2>المصروفات التي أدخلتها</h2>
+    </div>`:`<div class="card"><button onclick="expFormToggle(true)">+ إضافة مصروف</button><div class="mu">اضغط لإدخال مصروف جديد</div></div>`}
+    ${expToolbar()}
+    <h2>المصروفات التي أدخلتها</h2>
     ${list.map(x=>`<div class="card"><div class="row"><b>${esc(x.title||'مصروف')}</b><span class="${x.status==='pending'?'wn':x.status==='approved'?'ok':'bad'}">${x.status==='pending'?'بانتظار المراجعة':x.status==='approved'?'معتمد':'مرفوض'}</span></div><div>القيمة: <b>${esc(x.amount||0)} جنيه</b></div><div>التاريخ: ${esc(x.spentAt||'—')}</div><div class="mu">${esc(x.description||'لا توجد تفاصيل')}</div>${x.receipt?`<button class="s" onclick="showExpenseReceipt('${x.id}')">عرض إيصال المصروف</button>`:''}${x.reviewNote?`<div class="mu">ملاحظة المراجعة: ${esc(x.reviewNote)}</div>`:''}</div>`).join('')||'<div class="mu">لم تدخل أي مصروفات بعد</div>'}
   `;
 }
