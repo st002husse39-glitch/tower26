@@ -899,6 +899,7 @@ window.confirmRejectReceipt=id=>{
       }
     );
     arrTouch();
+    pushNotify('due_rejected',id);
 
     const users=S.users.filter(x=>
       x.role!=='admin'&&
@@ -975,6 +976,7 @@ window.confirmDuesReset=id=>{
     b.set(doc(collection(db,'auditLog')),auditEntry('due_reset','due',id,ulabel(d.unit)+' · '+d.month+' · '+d.amount+' جنيه'));
     await b.commit();
     arrTouch();
+    pushNotify('due_returned',id);
     syncPush('due_reversed',id);
 
     alert(
