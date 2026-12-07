@@ -365,7 +365,7 @@ async function cleanupOldReceipts(uid,profile){
 let auditState={items:[],cursor:null,loading:false,done:false,loaded:false};
 function clearDataFeeds(){
   feedUnsubs.forEach(f=>f());feedUnsubs=[];loadedFeeds.clear();ready={};auditState={items:[],cursor:null,loading:false,done:false,loaded:false};
-  S.ann=[];S.dues=[];S.req=[];S.polls=[];S.votes=[];S.legacyVotes=[];S.duesPending=[];duesAll=false;duesStops={};lvStops={};S.pollFeedback=[];S.myPollFeedback=[];S.users=[];resDocOn=false;resDocBusy=false;S.expenses=[];S.set={};S.cashSummary={approvedExpenses:0};delete S.cashSummaryError;
+  S.ann=[];S.dues=[];S.req=[];S.polls=[];S.votes=[];S.legacyVotes=[];S.duesPending=[];duesAll=false;duesAggErr='';duesStops={};lvStops={};S.pollFeedback=[];S.myPollFeedback=[];S.users=[];resDocOn=false;resDocBusy=false;S.expenses=[];S.set={};S.cashSummary={approvedExpenses:0};delete S.cashSummaryError;
 }
 function sub(key,q,onNew){
   if(loadedFeeds.has(key))return;
@@ -468,21 +468,30 @@ async function cashAggFetch(){
 }
 function refreshAfterWrite(){
   S.duesAgg=null;S.cashAgg=null;S.cashMoves=null;S.cashReportRows=null;S.cashReportMonthLoaded=null;
-  if(S.duesRowsScope)duesLoadRows();
+  if(tab==='dues'&&admin&&!duesAggErr)duesAggLoad(true);
 }
-function duesScope(){return (duesAll||loadedFeeds.has('dues:all'))?'all':M}
+function duesPatchLocal(id,st){const i=(S.dues||[]).findIndex(x=>x.id===id);if(i<0)return;const o=S.dues[i];const now=Date.now();S.dues[i]=Object.assign({},o,{status:st},st==='paid'?{paidAt:now,confirmedAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmMethod:o.receipt?'receipt':'cash'}:{receipt:'',note:''});}
+function duesScope(){return duesAll?'all':M}
+let duesAggBusy=false,duesAggErr='';
 async function duesAggLoad(force){
+  if(duesAggBusy)return;
+  if(!force&&duesAggErr)return;
   const scope=duesScope();
   if(!force&&S.duesAgg&&S.duesAgg.scope===scope)return;
-  try{const a=await duesAggFetch(scope);if(duesScope()===scope){S.duesAgg=a;ready.dues=1;draw()}}
-  catch(e){console.warn('dues agg',e.code||e.message);S.duesAgg=null;S.duesRowsScope=scope;subDues(scope);draw()}
+  duesAggBusy=true;
+  try{const a=await duesAggFetch(scope);duesAggErr='';if(duesScope()===scope){S.duesAgg=a;ready.dues=1}}
+  catch(e){console.warn('dues agg',e.code||e.message);duesAggErr=(e&&(e.code||e.message))||'error';S.duesAgg=null;ready.dues=0}
+  finally{duesAggBusy=false;draw()}
 }
+window.duesRetry=()=>{duesAggErr='';duesAggLoad(true)};
 window.duesLoadRows=async()=>{
   const scope=duesScope();
   try{
     const snap=await getDocs(scope==='all'?collection(db,'dues'):query(collection(db,'dues'),where('month','==',scope)));
     S.dues=snap.docs.map(d=>({id:d.id,...d.data()}));
-    S.duesRowsScope=scope;ready.dues=1;draw();
+    S.duesRowsScope=scope;ready.dues=1;
+    try{const cur=new Set(JSON.parse(localStorage.getItem('t26duesMonths')||'[]')||[]);S.dues.forEach(x=>{if(x&&x.month)cur.add(x.month)});localStorage.setItem('t26duesMonths',JSON.stringify([...cur].sort().slice(-48)))}catch(e){}
+    draw();
   }catch(e){console.warn('dues rows',e.code||e.message);S.duesRowsScope=null;subDues(scope)}
 };
 let cashLoading=false;
@@ -620,15 +629,15 @@ function upload(file){
   im.src=URL.createObjectURL(file);
 }
 function vDuesA(){
-  const allM=!!window.duesAllMonths;
+  const allM=!!duesAll;
   const scope=allM?'all':M;
-  const rowsReady=S.duesRowsScope===scope;
+  const rowsReady=S.duesRowsScope===scope||(S.duesRowsScope==='all'&&scope!=='all');
   const agg=(S.duesAgg&&S.duesAgg.scope===scope)?S.duesAgg:null;
   const l=rowsReady?(allM?S.dues:S.dues.filter(x=>x.month===M)):[];
-  const filter=window.duesFilter===undefined?(allM?'pending':'all'):window.duesFilter;
+  const filter=window.duesFilter||'pending';
   const unitFilter=window.duesUnitFilter||'all';
   const filtered=l.filter(x=>(filter==='all'||x.status===filter)&&(unitFilter==='all'||x.unit===unitFilter));
-  const n=s=>rowsReady?l.filter(x=>x.status===s).length:(agg&&agg[s]?agg[s].n:0);
+  const n=s=>rowsReady?l.filter(x=>x.status===s).length:(agg&&agg[s]?agg[s].n:(duesAggErr?'—':0));
   const rank={pending:0,unpaid:1,paid:2};
   const byUnit=(a,b)=>a.unit.localeCompare(b.unit,'en',{numeric:true})||a.id.localeCompare(b.id);
   const byMonth=(a,b)=>String(b.month||'').localeCompare(String(a.month||''));
@@ -667,12 +676,11 @@ function vDuesA(){
     <section class="section-card">
       <div class="section-head"><div><div class="section-kicker">لوحة المتابعة</div><b>إدارة الرسوم</b></div><div class="mu">استخدم الفلاتر للوصول إلى الرسوم المطلوبة بسرعة.</div></div>
       <div class="filter-grid">
-        <div><label>شهر العرض</label><input id="m" type="month" value="${M}" onchange="window.duesAllMonths=false;M=this.value;draw()"${allM?' disabled':''}></div>
-        <div><label>نطاق العرض</label><select onchange="duesSetRange(this.value)"><option value="month"${allM?'':' selected'}>الشهر المحدد فقط (افتراضي)</option><option value="all"${allM?' selected':''}>كل الشهور</option></select></div>
+        <div><label>شهر العرض</label><select onchange="duesSetMonth(this.value)"><option value="all"${allM?' selected':''}>كل الشهور</option>${duesMonthList().map(m=>`<option value="${m}"${(!allM&&M===m)?' selected':''}>${esc(m)}</option>`).join('')}</select></div>
         <div><label>الوحدة</label><select onchange="window.duesUnitFilter=this.value;draw()"><option value="all" ${unitFilter==='all'?'selected':''}>كل الوحدات</option>${UNITS.map(u=>`<option value="${u.id}" ${unitFilter===u.id?'selected':''}>${u.label}</option>`).join('')}</select></div>
-        <div><label>حالة الرسم</label><select onchange="window.duesFilter=this.value;draw()">${allM?'':'<option value="all" '+(filter==='all'?'selected':'')+'>كل الحالات</option>'}<option value="pending" ${filter==='pending'?'selected':''}>قيد المراجعة</option><option value="paid" ${filter==='paid'?'selected':''}>مدفوع</option><option value="unpaid" ${filter==='unpaid'?'selected':''}>غير مدفوع</option></select></div>
       </div>
       <button class="s" onclick="clearDuesFilters()">مسح الفلاتر</button>
+      ${duesAggErr?`<div class="card"><div class="mu">تعذر تحميل الأرقام. <button class="s" onclick="duesRetry()">حاول تاني</button></div></div>`:''}
       <div class="due-stats">
         <button type="button" class="due-stat${filter==='paid'?' on':''}" onclick="duesStatFilter('paid')" aria-pressed="${filter==='paid'}"><b class="ok">${n('paid')}</b><span>مدفوع</span></button>
         <button type="button" class="due-stat${filter==='pending'?' on':''}" onclick="duesStatFilter('pending')" aria-pressed="${filter==='pending'}"><b class="wn">${n('pending')}</b><span>قيد المراجعة</span></button>
@@ -687,15 +695,28 @@ function vDuesA(){
     </section>
 
     <section>
-      <div class="section-head"><div><div class="section-kicker">${rowsReady?rows.length+" نتيجة":"ملخص فقط"}</div><b>قائمة الرسوم</b></div><div class="mu">${allM?'كل الشهور':esc(M)} · ${filter==='all'?'كل الحالات':ST[filter]?.[0]||filter}</div></div>
+      <div class="section-head"><div><div class="section-kicker">${rowsReady?rows.length+" نتيجة":"ملخص فقط"}</div><b>قائمة الرسوم</b></div><div class="mu">${allM?'كل الشهور':esc(M)} · ${ST[filter]?.[0]||filter}</div></div>
       ${listHtml}
     </section>
   `;
 }
 
 window.M=M;Object.defineProperty(window,'M',{get:()=>M,set:v=>{M=v}});window.draw=draw;
-window.duesSetRange=v=>{window.duesAllMonths=(v==='all');if(window.duesAllMonths){duesAll=true;window.duesFilter='pending'}else{window.duesFilter='all'}draw()};
-window.clearDuesFilters=()=>{M=month0();window.duesFilter='all';window.duesUnitFilter='all';window.duesAllMonths=false;draw()};window.duesStatFilter=s=>{const am=!!window.duesAllMonths;const cur=window.duesFilter===undefined?(am?'pending':'all'):window.duesFilter;const next=(cur===s?'pending':s);if(next===cur)return;window.duesFilter=next;draw()};
+function duesMonthList(){
+  const set=new Set([month0(),M,duesAddMonth]);
+  (S.dues||[]).forEach(x=>{if(x&&x.month)set.add(x.month)});
+  (S.duesPending||[]).forEach(x=>{if(x&&x.month)set.add(x.month)});
+  if(S.duesAgg&&S.duesAgg.scope&&S.duesAgg.scope!=='all')set.add(S.duesAgg.scope);
+  try{(JSON.parse(localStorage.getItem('t26duesMonths')||'[]')||[]).forEach(m=>{if(m)set.add(m)})}catch(e){}
+  return [...set].filter(Boolean).sort((a,b)=>String(b).localeCompare(String(a)));
+}
+window.duesSetMonth=v=>{
+  if(v==='all'){duesAll=true}
+  else{duesAll=false;M=v;if(S.duesRowsScope&&S.duesRowsScope!=='all'&&S.duesRowsScope!==v)S.duesRowsScope=null}
+  duesAggErr='';S.duesAgg=null;draw();
+};
+window.clearDuesFilters=()=>{M=month0();duesAll=false;window.duesFilter='pending';window.duesUnitFilter='all';duesAggErr='';S.duesAgg=null;if(S.duesRowsScope&&S.duesRowsScope!=='all')S.duesRowsScope=null;draw()};
+window.duesStatFilter=s=>{const cur=window.duesFilter||'pending';const next=(cur===s?'pending':s);if(next===cur)return;window.duesFilter=next;draw()};
 window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value}));
 // سجل مراجعات المدير: من فعل ماذا ومتى (يُكتب مع نفس العملية، ولا يُعدَّل ولا يُحذف من التطبيق)
 const stripEmoji=s=>String(s||'').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{1F1E6}-\u{1F1FF}]/gu,' ').replace(/\s+/g,' ').trim();
@@ -730,10 +751,10 @@ function auditSection(){
 // طريقة التأكيد للتقارير: فارغة للرسوم القديمة أو غير المدفوعة
 const confirmLabel=x=>x.status==='paid'&&x.confirmMethod?(x.confirmMethod==='cash'?'نقدي':'إيصال'):'';
 window.setD=(id,s)=>wr(()=>{
-  if(s!=='paid')return updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:''}).then(()=>pushNotify('due_review',id));
+  if(s!=='paid')return updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:''}).then(()=>{duesPatchLocal(id,s);pushNotify('due_review',id)});
   const d0=S.dues.find(x=>x.id===id)||{},now=Date.now();
   // سجل التأكيد: من أكّد، ومتى، وبأي طريقة (نقدًا أو بعد مراجعة إيصال)
-  return updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash'}).then(()=>{syncPush('due_paid',id);pushNotify('due_review',id)});
+  return updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash'}).then(()=>{duesPatchLocal(id,s);syncPush('due_paid',id);pushNotify('due_review',id)});
 });
 window.confirmCashDue=id=>{
   if(superadmin){
@@ -1766,13 +1787,13 @@ async function refreshPushToken(){
 }
  /* ===== توصيف المبلغ الشهري ===== */
 const _vA2=vDuesA;
-window.duesLoadAll=()=>{duesAll=true;window.duesAllMonths=true;draw()};
-window.duesToggleAllMonths=()=>{window.duesAllMonths=true;duesAll=true;window.duesFilter='pending';draw()};
-window.duesGoMonth=m=>{M=m;draw()};
+window.duesLoadAll=()=>{duesAll=true;duesAggErr='';S.duesAgg=null;draw()};
+window.duesToggleAllMonths=()=>{duesAll=true;window.duesFilter='pending';duesAggErr='';S.duesAgg=null;draw()};
+window.duesGoMonth=m=>{duesAll=false;M=m;duesAggErr='';S.duesAgg=null;if(S.duesRowsScope&&S.duesRowsScope!=='all'&&S.duesRowsScope!==m)S.duesRowsScope=null;draw()};
 vDuesA=function(){
   _vA2();
   {
-    const allMode=!!window.duesAllMonths;
+    const allMode=!!duesAll;
     const other=[...new Set((S.duesPending||[]).filter(x=>x.month!==M).map(x=>x.month))].sort();
     const bar=document.createElement('div');bar.className='card';
     bar.innerHTML=(ready.dues?'':'<div class="mu">جارٍ تحميل الرسوم…</div>')+
