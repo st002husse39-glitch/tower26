@@ -577,7 +577,7 @@ function startData(){
   }else if(tab==='res'&&admin){
     subResidents();
   }else if(tab==='rep'&&admin){
-    if(rp.v==='sum')repAggFetch();else subDues('all');
+    if(rp.v==='sum')repAggFetch();else if(rp.v==='arr')arrFetch();else subDues('all');
     subResidents();
   }else if(tab==='pj'){
     if(admin)subResidents();
@@ -669,7 +669,7 @@ window.pick=id=>{pid=id;const f=$('#f');f.value='';f.onchange=()=>f.files[0]&&up
 function upload(file){
   const im=new Image();im.onload=()=>{
     const r=shrinkImage(im,900,.6,120000);if(r.length>800000)return alert('الصورة كبيرة، جرّب صورة أخرى');
-    const did=pid;wr(async()=>{if(await tracked({k:'due',id:did},()=>updateDoc(doc(db,'dues',did),{status:'pending',receipt:r,note:''}))){pushNotify('due_paid',did);alert('تم رفع الإيصال وسيُراجع قريبًا')}})};
+    const did=pid;wr(async()=>{if(await tracked({k:'due',id:did},()=>updateDoc(doc(db,'dues',did),{status:'pending',receipt:r,note:''}))){arrTouch();pushNotify('due_paid',did);alert('تم رفع الإيصال وسيُراجع قريبًا')}})};
   im.src=URL.createObjectURL(file);
 }
 function vDuesA(){
@@ -825,10 +825,10 @@ function auditSection(){
 // طريقة التأكيد للتقارير: فارغة للرسوم القديمة أو غير المدفوعة
 const confirmLabel=x=>x.status==='paid'&&x.confirmMethod?(x.confirmMethod==='cash'?'نقدي':'إيصال'):'';
 window.setD=(id,s)=>wr(()=>{
-  if(s!=='paid')return updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:''}).then(()=>{duesPatchLocal(id,s);pushNotify('due_review',id)});
+  if(s!=='paid')return updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:''}).then(()=>{duesPatchLocal(id,s);pushNotify('due_review',id);arrTouch()});
   const d0=S.dues.find(x=>x.id===id)||{},now=Date.now();
   // سجل التأكيد: من أكّد، ومتى، وبأي طريقة (نقدًا أو بعد مراجعة إيصال)
-  return updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash'}).then(()=>{duesPatchLocal(id,s);syncPush('due_paid',id);pushNotify('due_review',id)});
+  return updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash'}).then(()=>{duesPatchLocal(id,s);syncPush('due_paid',id);pushNotify('due_review',id);arrTouch()});
 });
 window.confirmCashDue=id=>{
   if(superadmin){
@@ -890,6 +890,7 @@ window.confirmRejectReceipt=id=>{
         note:''
       }
     );
+    arrTouch();
 
     const users=S.users.filter(x=>
       x.role!=='admin'&&
@@ -965,6 +966,7 @@ window.confirmDuesReset=id=>{
     b.update(doc(db,'dues',id),{status:'pending',paidAt:null});
     b.set(doc(collection(db,'auditLog')),auditEntry('due_reset','due',id,ulabel(d.unit)+' · '+d.month+' · '+d.amount+' جنيه'));
     await b.commit();
+    arrTouch();
     syncPush('due_reversed',id);
 
     alert(
@@ -2144,6 +2146,7 @@ window.genDues=()=>{
     }
 
     await b.commit();
+    arrTouch();
 
     try{await duesMonthsWrite(arrayUnion(addMonth))}catch(e){console.warn('months add',e&&e.code)}
 
@@ -2249,6 +2252,7 @@ window.deleteDuesBatch=async()=>{
     });
 
     await b.commit();
+    arrTouch();
 
     try{
       const left=(await duesOfMonth(batch.month)).filter(x=>!batch.rows.some(r=>r.id===x.id));
@@ -2494,6 +2498,7 @@ let rp={v:'sum',m:month0(),u:UNITS[0].id,y:String(new Date().getFullYear())};
 const stL=s=>(ST[s]||[s])[0];
 const unitName=u=>{const x=S.users.find(z=>z.role!=='admin'&&z.unit===u);return x?x.name:''};
 let repAgg=null,repAggKey=null,repAggBusy=false,repRows=[],repRowsKey=null,repRowsBusy=false,repRowsDone=false,repRowsCursor=null,repErr='';
+let arrRows=null,arrG=null,arrKey=null,arrBusy=false,arrErr='';
 const REP_PAGE=100;
 function repKey(){return rp.v+'|'+(rp.v==='sum'?rp.m:rp.v==='ann'?rp.u+'|'+rp.y:'all')}
 function repRowsReset(){repRows=[];repRowsKey=null;repRowsDone=false;repRowsCursor=null}
@@ -2528,6 +2533,55 @@ async function repRowsFetch(more){
   }catch(e){console.warn('rep rows',e&&(e.code||e.message));repErr=(e&&(e.code||e.message))||'error'}
   finally{repRowsBusy=false;draw()}
 }
+// ملخص المتأخرات: مستند واحد settings/arrearsSummary بدل قراءة كل الرسوم غير المدفوعة.
+// الحارس: قبل أي عرض نقارن أرقام الملخص بتجميع count/sum سريع؛ لو اختلفت أو الملخص قديم/ناقص نعيد البناء من الصفوف.
+function arrGroup(rows){
+  const g={};let n=0,o=0,p=0;
+  rows.forEach(x=>{if(x.status==='paid')return;const a=+x.amount||0;const k=String(x.unit);const e=g[k]||(g[k]={n:0,a:0,p:0});e.n++;n++;if(x.status==='pending'){e.p+=a;p+=a}else{e.a+=a;o+=a}});
+  return {g:g,n:n,o:o,p:p};
+}
+async function arrAgg(){
+  try{
+    const c=await getAggregateFromServer(query(collection(db,'dues'),where('status','!=','paid')),{n:count()});
+    const u=await getAggregateFromServer(query(collection(db,'dues'),where('status','==','unpaid')),{t:sum('amount')});
+    const q=await getAggregateFromServer(query(collection(db,'dues'),where('status','==','pending')),{t:sum('amount')});
+    return {n:+c.data().n||0,o:+u.data().t||0,p:+q.data().t||0};
+  }catch(e){console.warn('arr agg',e&&(e.code||e.message));return null}
+}
+async function arrSave(rows){
+  if(!superadmin)return;
+  try{
+    const x=arrGroup(rows);
+    await setDoc(doc(db,'settings','arrearsSummary'),{n:x.n,totalOverdue:x.o,totalPending:x.p,unitCount:Object.keys(x.g).length,units:x.g,updatedAt:Date.now(),stale:false});
+  }catch(e){console.warn('arr save',e&&(e.code||e.message))}
+}
+// تعليم «قديم» بعد أي تغيير حالة: كتابة منفصلة best-effort، لا تدخل في أي batch ولا تظهر أي رسالة خطأ.
+function arrTouch(){
+  if(!superadmin)return;
+  try{updateDoc(doc(db,'settings','arrearsSummary'),{stale:true}).catch(()=>{})}catch(e){}
+}
+async function arrFetch(){
+  if(rp.v!=='arr')return;
+  if(arrKey==='arr'||arrBusy)return;
+  arrBusy=true;draw();
+  try{
+    let sm=null;
+    try{const s=await getDoc(doc(db,'settings','arrearsSummary'));if(s.exists())sm=s.data()}catch(e){console.warn('arr sum',e&&(e.code||e.message))}
+    if(sm&&sm.stale!==true&&sm.units&&typeof sm.units==='object'){
+      const ag=await arrAgg();
+      if(ag&&ag.n===sm.n&&ag.o===sm.totalOverdue&&ag.p===sm.totalPending){
+        const g={};Object.keys(sm.units).forEach(k=>{const v=sm.units[k]||{};g[k]={n:+v.n||0,a:+v.a||0,p:+v.p||0}});
+        arrG=g;arrRows=null;arrKey='arr';arrErr='';return;
+      }
+    }
+    const snap=await getDocs(query(collection(db,'dues'),where('status','!=','paid')));
+    arrRows=snap.docs.map(d=>({id:d.id,...d.data()}));
+    arrG=arrGroup(arrRows).g;
+    arrKey='arr';arrErr='';
+    arrSave(arrRows);
+  }catch(e){console.warn('arr',e&&(e.code||e.message));arrRows=null;arrG=null;arrErr=(e&&(e.code||e.message))||'error'}
+  finally{arrBusy=false;draw()}
+}
 function repData(){
   const D=(rp.v==='sum')?repRows:S.dues,num=x=>+x.amount||0;
   if(rp.v==='sum'){
@@ -2541,9 +2595,9 @@ function repData(){
       rows:[...l].sort((a,b)=>a.unit.localeCompare(b.unit,'en',{numeric:true})).map(x=>[ulabel(x.unit),unitName(x.unit),x.amount,stL(x.status),dateValue(x.paidAt),confirmLabel(x)])};
   }
   if(rp.v==='arr'){
-    const g={};
-    D.filter(x=>x.status!=='paid').forEach(x=>{const o=g[x.unit]||(g[x.unit]={n:0,a:0,p:0});o.n++;if(x.status==='pending')o.p+=num(x);else o.a+=num(x)});
-    const ks=Object.keys(g).sort((a,b)=>g[b].a-g[a].a);
+    let g=arrG;
+    if(!g){g={};(arrRows||D.filter(x=>x.status!=='paid')).forEach(x=>{if(x.status==='paid')return;const o=g[x.unit]||(g[x.unit]={n:0,a:0,p:0});o.n++;if(x.status==='pending')o.p+=num(x);else o.a+=num(x)})}
+    const ks=Object.keys(g).sort((a,b)=>(g[b].a-g[a].a)||(g[b].p-g[a].p)||String(a).localeCompare(String(b),'en',{numeric:true}));
     return{title:'كشف المتأخرات',
       sum:[['عدد الوحدات المتأخرة',ks.filter(k=>g[k].a>0).length],['إجمالي المتأخرات',ks.reduce((s,k)=>s+g[k].a,0)],['قيد المراجعة',ks.reduce((s,k)=>s+g[k].p,0)]],
       head:['الوحدة','الساكن','عدد الأشهر','المتأخر','قيد المراجعة'],
@@ -2563,7 +2617,7 @@ function repRender(){
     :rp.v==='ann'?`<select onchange="rpSet('u',this.value)">${UNITS.map(u=>`<option value="${u.id}" ${u.id===rp.u?'selected':''}>${u.label}</option>`).join('')}</select><select onchange="rpSet('y',this.value)">${yrs.map(y=>`<option value="${y}" ${y===rp.y?'selected':''}>${y==='all'?'كل الأشهر':y}</option>`).join('')}</select>`:'';
   v.innerHTML=`<div id="rep"><div class="card noprint"><select onchange="rpSet('v',this.value)">${[['sum','تقرير التحصيل الشهري'],['arr','كشف المتأخرات'],['ann','كشف حساب وحدة']].map(o=>`<option value="${o[0]}" ${o[0]===rp.v?'selected':''}>${o[1]}</option>`).join('')}</select>${ctrl}<button onclick="rpExport()">📤 تصدير التقرير</button></div>
   <div class="card"><div class="rph"><img class="rpl" src="logo.png" alt="أبراج الصفوة"><div style="min-width:0"><div class="mu">برج 26 — أبراج الصفوة · ${new Date().toLocaleDateString('ar-EG')}</div><h2 style="margin-top:4px">${esc(d.title)}</h2></div></div>${(d.sum||[]).map(r=>`<div class="row"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}</div>
-  ${(rp.v==='sum'&&repRowsKey!==repKey())?`<div class="card"><div class="mu">تفاصيل الشهر تُحمَّل عند الطلب حتى لا تُقرأ كل مرة.</div><button onclick="repLoadRows()">عرض تفاصيل الشهر (${repAgg?repAgg.paid.n+repAgg.pending.n+repAgg.unpaid.n:'…'} صف)</button>${repErr?`<div class="mu bad">${esc(repErr)}</div>`:''}</div>`:`
+  ${(rp.v==='sum'&&repRowsKey!==repKey())?`<div class="card"><div class="mu">تفاصيل الشهر تُحمَّل عند الطلب حتى لا تُقرأ كل مرة.</div><button onclick="repLoadRows()">عرض تفاصيل الشهر (${repAgg?repAgg.paid.n+repAgg.pending.n+repAgg.unpaid.n:'…'} صف)</button>${repErr?`<div class="mu bad">${esc(repErr)}</div>`:''}</div>`:(rp.v==='arr'&&!arrKey)?`<div class="card"><div class="mu">بيتحمّل كشف المتأخرات… (بيقرا الرسوم غير المدفوعة بس)</div>${arrErr?`<div class="mu bad">${esc(arrErr)}</div>`:''}</div>`:`
   <div class="card" style="overflow-x:auto"><table class="rt"><tr>${d.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>${d.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${d.head.length}" class="mu">لا توجد بيانات</td></tr>`}</table></div>`}</div>`;
 }
 const repName=()=>'report-'+rp.v+'-'+(rp.v==='sum'?rp.m:rp.v==='ann'?rp.u+'-'+rp.y:'arrears');
@@ -2628,8 +2682,8 @@ window.repLoadMore=()=>{repRowsFetch(true)};
 window.rpSet=(k,val)=>{
   rp[k]=val;repMo.disconnect();
   try{
-    repRowsReset();repAgg=null;repAggKey=null;
-    if(admin){if(rp.v==='sum'){repAggFetch()}else{subDues('all')}}
+    repRowsReset();repAgg=null;repAggKey=null;arrRows=null;arrG=null;arrKey=null;arrErr='';
+    if(admin){if(rp.v==='sum'){repAggFetch()}else if(rp.v==='arr'){arrFetch()}else{subDues('all')}}
     repRender();
   }finally{repMo.takeRecords();repWatch()}
 };
