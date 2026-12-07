@@ -325,7 +325,7 @@ function shrinkImage(im,maxDim,startQ,targetChars){
 
 function notify(t,b){try{if(Notification.permission==='granted')new Notification(t,{body:b})}catch(e){}}
 try{onMessage(getMessaging(app0),p=>{const n=(p&&p.notification)||{};notify(n.title||'برج 26',n.body||'')})}catch(e){console.warn('fg msg',e&&e.code)}
-let feedUnsubs=[],loadedFeeds=new Set(),duesAll=false,duesStops={},lvStops={};
+let feedUnsubs=[],feedStops={},feedTab={},loadedFeeds=new Set(),duesAll=false,duesStops={},lvStops={};
 let receiptCleanupMonthInFlight='';
 function monthsBefore(ts,months){
   const d=new Date(ts),day=d.getDate();
@@ -368,7 +368,7 @@ async function cleanupOldReceipts(uid,profile){
 }
 let auditState={items:[],cursor:null,loading:false,done:false,loaded:false};
 function clearDataFeeds(){
-  feedUnsubs.forEach(f=>f());feedUnsubs=[];loadedFeeds.clear();ready={};auditState={items:[],cursor:null,loading:false,done:false,loaded:false};
+  feedUnsubs.forEach(f=>f());feedUnsubs=[];feedStops={};feedTab={};loadedFeeds.clear();ready={};auditState={items:[],cursor:null,loading:false,done:false,loaded:false};
   S.ann=[];S.dues=[];S.req=[];S.polls=[];S.votes=[];S.legacyVotes=[];S.duesPending=[];duesAll=false;duesAggErr='';duesStops={};lvStops={};S.pollFeedback=[];S.myPollFeedback=[];S.users=[];resDocOn=false;resDocBusy=false;S.expenses=[];S.set={};S.cashSummary={approvedExpenses:0};delete S.cashSummaryError;
 }
 function sub(key,q,onNew){
@@ -379,7 +379,7 @@ function sub(key,q,onNew){
     if(ready[key]&&onNew)s.docChanges().forEach(c=>onNew(c));
     ready[key]=1;draw();
   },e=>{loadedFeeds.delete(key);console.warn(key,e.code)});
-  feedUnsubs.push(stop);
+  feedStops[key]=stop;feedTab[key]=tab;feedUnsubs.push(stop);
 }
 function subDues(scope){
   const key='dues:'+scope;
@@ -412,7 +412,7 @@ function watchDoc(key,ref){
     if(key==='cashSummary'){S.cashSummaryError=e.code;draw()}
     else loadedFeeds.delete(key);
   });
-  feedUnsubs.push(stop);
+  feedStops[key]=stop;feedTab[key]=tab;feedUnsubs.push(stop);
 }
 /* ===== مستند أسماء السكان: قراءة واحدة بدل قراءة كل الحسابات ===== */
 const RES_F=['name','unit','username','role','residentType','ownerName','ownerPhone','tenantName','tenantPhone','contactPhone'];
@@ -572,7 +572,7 @@ function startData(){
     else sub('myPollFeedback',query(c('pollFeedback'),where('uid','==',auth.currentUser.uid)));
   }else if(tab==='exp'&&admin){
     expFormOpen=false;
-    sub('expenses',superadmin?c('expenses'):query(c('expenses'),where('createdBy','==',auth.currentUser.uid)));
+    if(superadmin){sub('expenses',c('expenses'))}else{subExpenses();expAggLoad()}
   }else if(tab==='cash'&&superadmin){
     cashLoad();sub('expenses',c('expenses'));
   }else if(tab==='res'&&admin){
@@ -623,13 +623,22 @@ function draw(){
   ({ann:vAnn,dues:admin?vDuesA:vDues,req:vReq,exp:vExpenses,cash:vCash,vote:vVote,res:vRes,me:vMe}[tab]||vAnn)();
   pendBar();
 }
+function closeOtherTabFeeds(keep){
+  Object.keys(feedStops).forEach(k=>{
+    if(k==='notifs')return;
+    if(feedTab[k]&&feedTab[k]!==keep){
+      try{feedStops[k]()}catch(e){}
+      delete feedStops[k];delete feedTab[k];loadedFeeds.delete(k);ready[k]=0;
+    }
+  });
+}
 window.go=t=>{
   if(t==='vote'&&admin&&!superadmin){
     tab='ann';
     return draw();
   }
 
-  tab=t;
+  tab=t;closeOtherTabFeeds(t);
 
   if(t==='ann'){
     seen=Date.now();
@@ -1366,7 +1375,7 @@ function expenseFilterBox(list){
 function filteredExpenses(list){
   return list.filter(x=>(expenseStatusFilter==='all'||x.status===expenseStatusFilter)&&(expenseMonthFilter==='all'||(x.spentAt||'').startsWith(expenseMonthFilter)));
 }
-window.applyExpenseFilters=()=>{expenseStatusFilter=$('#expenseStatusFilter').value;expenseMonthFilter=$('#expenseMonthFilter').value;draw()};
+window.applyExpenseFilters=()=>{const s=document.getElementById('expenseStatusFilter'),mm=document.getElementById('expenseMonthFilter');if(s)expenseStatusFilter=s.value;if(mm)expenseMonthFilter=mm.value;draw()};
 window.clearExpenseFilters=()=>{expenseStatusFilter='all';expenseMonthFilter='all';draw()};
 
 
@@ -1678,9 +1687,84 @@ function vCash(){
 }
 
 let expFormOpen=false;
+let expMonth=(function(){const n=new Date();return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')})();
+let expMore=[],expHasMore=false,expCursor=null,expAgg=null,expAggBusy=false;
+function expNextMonth(m){const y=+String(m).slice(0,4),mm=+String(m).slice(5,7);return mm===12?(y+1)+'-01':y+'-'+String(mm+1).padStart(2,'0')}
+function expMonthOptions(){
+  const set=new Set([expMonth]);
+  const n=new Date();
+  for(let i=0;i<18;i++){const d0=new Date(n.getFullYear(),n.getMonth()-i,1);set.add(d0.getFullYear()+'-'+String(d0.getMonth()+1).padStart(2,'0'))}
+  [...(S.expenses||[]),...expMore].forEach(x=>{const m=String((x&&x.spentAt)||'').slice(0,7);if(/^\d{4}-\d{2}$/.test(m))set.add(m)});
+  return [...set].sort().reverse();
+}
+function expQuery(n,after){
+  const parts=[where('createdBy','==',auth.currentUser.uid),where('spentAt','>=',expMonth+'-01'),where('spentAt','<',expNextMonth(expMonth)+'-01'),orderBy('spentAt','desc')];
+  return after?query(collection(db,'expenses'),...parts,startAfter(after),limit(n)):query(collection(db,'expenses'),...parts,limit(n));
+}
+function subExpenses(){
+  const key='expenses:'+expMonth;
+  if(loadedFeeds.has(key))return;
+  if(feedStops['expenses']){try{feedStops['expenses']()}catch(e){}delete feedStops['expenses'];delete feedTab['expenses']}
+  loadedFeeds.forEach(k=>{if(k.indexOf('expenses')===0)loadedFeeds.delete(k)});
+  loadedFeeds.add(key);ready.expenses=0;
+  let stop=null;
+  try{
+    stop=onSnapshot(expQuery(20),{includeMetadataChanges:true},s=>{
+      S.expenses=s.docs.map(dd=>({id:dd.id,...dd.data(),_pw:!!(dd.metadata&&dd.metadata.hasPendingWrites)}));
+      expHasMore=s.size>=20;
+      if(!expMore.length)expCursor=s.docs[s.docs.length-1]||null;
+      ready.expenses=1;expAggLoad();draw();
+    },e=>{
+      console.warn('expenses',e&&(e.code||e.message));
+      loadedFeeds.delete(key);delete feedStops['expenses'];delete feedTab['expenses'];
+      sub('expenses',query(collection(db,'expenses'),where('createdBy','==',auth.currentUser.uid)));
+    });
+  }catch(e){console.warn('expenses q',e&&e.message)}
+  if(stop){feedStops['expenses']=stop;feedTab['expenses']=tab;feedUnsubs.push(stop)}
+}
+async function expAggLoad(force){
+  if(!force&&expAgg&&expAgg.month===expMonth)return;
+  if(expAggBusy)return;
+  expAggBusy=true;const key=expMonth;
+  try{
+    const q=query(collection(db,'expenses'),where('createdBy','==',auth.currentUser.uid),where('spentAt','>=',key+'-01'),where('spentAt','<',expNextMonth(key)+'-01'));
+    const s=await getAggregateFromServer(q,{n:count(),total:sum('amount')});
+    expAgg={month:key,n:+s.data().n||0,total:+s.data().total||0};
+  }catch(e){console.warn('exp agg',e&&(e.code||e.message));expAgg=null}
+  finally{expAggBusy=false;draw()}
+}
+window.expSetMonth=m=>{
+  if(!m||m===expMonth)return;
+  expMonth=m;expMore=[];expHasMore=false;expCursor=null;expAgg=null;S.expenses=[];ready.expenses=0;
+  if(feedStops['expenses']){try{feedStops['expenses']()}catch(e){}delete feedStops['expenses'];delete feedTab['expenses']}
+  loadedFeeds.forEach(k=>{if(k.indexOf('expenses')===0)loadedFeeds.delete(k)});
+  draw();
+};
+window.expLoadMore=async()=>{
+  if(!expCursor)return;
+  try{
+    const snap=await getDocs(expQuery(20,expCursor));
+    expMore=expMore.concat(snap.docs.map(dd=>({id:dd.id,...dd.data()})));
+    expHasMore=snap.size>=20;
+    if(snap.docs.length)expCursor=snap.docs[snap.docs.length-1];
+  }catch(e){console.warn('exp more',e&&(e.code||e.message))}
+  draw();
+};
+function expToolbar(){
+  const t=(expAgg&&expAgg.month===expMonth)?expAgg:null;
+  const opts=expMonthOptions();
+  return `<div class="card"><div class="row"><b>مصروفات ${expMonth}</b><span class="mu">${t?t.n+' مصروف':'…'}</span></div>
+    <div>الإجمالي: <b>${t?money(t.total)+' جنيه':'…'}</b></div>
+    <div class="mu">بيتحمّل آخر 20 مصروف للشهر المختار. اختار شهر تاني لعرض شهور أقدم.</div>
+    <select id="expenseMonthPick" onchange="expSetMonth(this.value)">${opts.map(m=>`<option value="${m}" ${m===expMonth?'selected':''}>${m}</option>`).join('')}</select>
+    <select id="expenseStatusFilter" onchange="applyExpenseFilters()"><option value="all" ${expenseStatusFilter==='all'?'selected':''}>كل الحالات</option><option value="pending" ${expenseStatusFilter==='pending'?'selected':''}>قيد المراجعة</option><option value="approved" ${expenseStatusFilter==='approved'?'selected':''}>معتمد</option><option value="rejected" ${expenseStatusFilter==='rejected'?'selected':''}>مرفوض</option></select>
+    ${expHasMore?'<button class="s" onclick="expLoadMore()">حمّل المزيد</button>':''}
+  </div>`;
+}
 function vExpenses(){
-  const allExpenses=S.expenses.slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-  const list=filteredExpenses(allExpenses);
+  const _rows=superadmin?S.expenses.slice():[...S.expenses,...expMore].filter((x,i,a)=>a.findIndex(y=>y.id===x.id)===i);
+  const allExpenses=_rows.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  const list=superadmin?filteredExpenses(allExpenses):allExpenses.filter(x=>expenseStatusFilter==='all'||x.status===expenseStatusFilter);
   if(superadmin){
     const pendingRows=list.filter(x=>x.status==='pending');
     $('#v').innerHTML=`
@@ -1709,10 +1793,11 @@ function vExpenses(){
     return;
   }
   $('#v').innerHTML=`
+    ${expToolbar()}
     ${expFormOpen?`<div class="card"><div class="row"><h2>إدخال مصروف</h2><button class="s" onclick="expFormToggle(false)">إغلاق ✕</button></div>
       <input id="exTitle" placeholder="نوع المصروف، مثل: فاتورة كهرباء أو صيانة"><input id="exAmount" type="number" min="0.01" step="0.01" placeholder="قيمة المصروف بالجنيه"><textarea id="exDescription" rows="3" placeholder="تفاصيل المصروف أو سبب الدفع"></textarea>
       <div class="mu">تاريخ المصروف</div><input id="exSpentAt" type="date" value="${new Date().toISOString().slice(0,10)}"><div class="mu">صورة الإيصال (اختياري)</div><input id="exReceipt" type="file" accept="image/*"><button onclick="addExpense()">حفظ المصروف للمراجعة</button><button class="s" onclick="expFormToggle(false)">إلغاء</button>
-    </div>`:`<div class="card"><button onclick="expFormToggle(true)">+ إضافة مصروف</button><div class="mu">اضغط لإدخال مصروف جديد</div></div>`}${expenseFilterBox(allExpenses)}<h2>المصروفات التي أدخلتها</h2>
+    </div>`:`<div class="card"><button onclick="expFormToggle(true)">+ إضافة مصروف</button><div class="mu">اضغط لإدخال مصروف جديد</div></div>`}<h2>المصروفات التي أدخلتها</h2>
     ${list.map(x=>`<div class="card"><div class="row"><b>${esc(x.title||'مصروف')}</b><span class="${x.status==='pending'?'wn':x.status==='approved'?'ok':'bad'}">${x.status==='pending'?'بانتظار المراجعة':x.status==='approved'?'معتمد':'مرفوض'}</span></div><div>القيمة: <b>${esc(x.amount||0)} جنيه</b></div><div>التاريخ: ${esc(x.spentAt||'—')}</div><div class="mu">${esc(x.description||'لا توجد تفاصيل')}</div>${x.receipt?`<button class="s" onclick="showExpenseReceipt('${x.id}')">عرض إيصال المصروف</button>`:''}${x.reviewNote?`<div class="mu">ملاحظة المراجعة: ${esc(x.reviewNote)}</div>`:''}</div>`).join('')||'<div class="mu">لم تدخل أي مصروفات بعد</div>'}
   `;
 }
