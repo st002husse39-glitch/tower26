@@ -2562,7 +2562,7 @@ function repRender(){
   const ctrl=rp.v==='sum'?`<input type="month" value="${rp.m}" onchange="rpSet('m',this.value)">`
     :rp.v==='ann'?`<select onchange="rpSet('u',this.value)">${UNITS.map(u=>`<option value="${u.id}" ${u.id===rp.u?'selected':''}>${u.label}</option>`).join('')}</select><select onchange="rpSet('y',this.value)">${yrs.map(y=>`<option value="${y}" ${y===rp.y?'selected':''}>${y==='all'?'كل الأشهر':y}</option>`).join('')}</select>`:'';
   v.innerHTML=`<div id="rep"><div class="card noprint"><select onchange="rpSet('v',this.value)">${[['sum','تقرير التحصيل الشهري'],['arr','كشف المتأخرات'],['ann','كشف حساب وحدة']].map(o=>`<option value="${o[0]}" ${o[0]===rp.v?'selected':''}>${o[1]}</option>`).join('')}</select>${ctrl}<button onclick="rpExport()">📤 تصدير التقرير</button></div>
-  <div class="card"><div class="mu">برج 26 — أبراج الصفوة · ${new Date().toLocaleDateString('ar-EG')}</div><h2 style="margin-top:4px">${esc(d.title)}</h2>${(d.sum||[]).map(r=>`<div class="row"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}</div>
+  <div class="card"><div class="rph"><img class="rpl" src="logo.png" alt="أبراج الصفوة"><div style="min-width:0"><div class="mu">برج 26 — أبراج الصفوة · ${new Date().toLocaleDateString('ar-EG')}</div><h2 style="margin-top:4px">${esc(d.title)}</h2></div></div>${(d.sum||[]).map(r=>`<div class="row"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}</div>
   ${(rp.v==='sum'&&repRowsKey!==repKey())?`<div class="card"><div class="mu">تفاصيل الشهر تُحمَّل عند الطلب حتى لا تُقرأ كل مرة.</div><button onclick="repLoadRows()">عرض تفاصيل الشهر (${repAgg?repAgg.paid.n+repAgg.pending.n+repAgg.unpaid.n:'…'} صف)</button>${repErr?`<div class="mu bad">${esc(repErr)}</div>`:''}</div>`:`
   <div class="card" style="overflow-x:auto"><table class="rt"><tr>${d.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>${d.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${d.head.length}" class="mu">لا توجد بيانات</td></tr>`}</table></div>`}</div>`;
 }
@@ -2570,7 +2570,7 @@ const repName=()=>'report-'+rp.v+'-'+(rp.v==='sum'?rp.m:rp.v==='ann'?rp.u+'-'+rp
 window.rpCsv=async()=>{
   if(rp.v==='sum'&&repRowsKey!==repKey()){await repRowsFetch(false);}
   const d=repData(),q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
-  const lines=[[d.title],...(d.sum||[]),[],d.head,...d.rows].map(r=>r.map(q).join(','));
+  const lines=[['أبراج الصفوة — برج 26'],[d.title],...(d.sum||[]),[],d.head,...d.rows].map(r=>r.map(q).join(','));
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));
   a.download=repName()+'.csv';
@@ -2592,7 +2592,7 @@ window.rpDo=k=>{
 window.rpXlsx=()=>{
   const d=repData();
   const go=()=>{
-    const ws=XLSX.utils.aoa_to_sheet([[d.title],...(d.sum||[]),[],d.head,...d.rows]);
+    const ws=XLSX.utils.aoa_to_sheet([['أبراج الصفوة — برج 26'],[d.title],...(d.sum||[]),[],d.head,...d.rows]);
     const wb=XLSX.utils.book_new();
     wb.Workbook={Views:[{RTL:true}]};
     XLSX.utils.book_append_sheet(wb,ws,'التقرير');
@@ -2605,7 +2605,7 @@ window.rpXlsx=()=>{
   s.onerror=()=>{alert('تعذر تحميل مكتبة Excel، سيتم التصدير بصيغة CSV');rpCsv()};
   document.head.appendChild(s);
 };
-document.head.insertAdjacentHTML('beforeend','<style>.rt{width:100%;border-collapse:collapse}.rt th,.rt td{padding:6px 8px;text-align:right;font-size:14px;border-bottom:1px solid var(--bd);white-space:nowrap}@media print{nav,.noprint,#app>.row,#app>.mu{display:none!important}:root{--bg:#fff;--card:#fff;--tx:#000;--mu:#444;--bd:#ccc;--ok:#166534;--bad:#991b1b;--wn:#92400e}body{max-width:none}}</style>');
+document.head.insertAdjacentHTML('beforeend','<style>.rt{width:100%;border-collapse:collapse}.rph{display:flex;align-items:center;gap:12px}.rpl{height:54px;width:auto;max-width:110px;object-fit:contain;flex:none}.rt th,.rt td{padding:6px 8px;text-align:right;font-size:14px;border-bottom:1px solid var(--bd);white-space:nowrap}@media print{nav,.noprint,#app>.row,#app>.mu{display:none!important}:root{--bg:#fff;--card:#fff;--tx:#000;--mu:#444;--bd:#ccc;--ok:#166534;--bad:#991b1b;--wn:#92400e}body{max-width:none}}</style>');
 const repMo=new MutationObserver(()=>repSync());
 const repWatch=()=>repMo.observe(document.getElementById('app'),{childList:true,subtree:true});
 function repSync(){
@@ -3091,7 +3091,7 @@ function pjRep(){
 }
 const pjTbl=s=>`<div class="card" style="overflow-x:auto"><b>${esc(s.name)}</b><table class="pjt"><tr>${s.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>${s.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${s.head.length}" class="mu">لا توجد بيانات</td></tr>`}</table></div>`;
 function pjView(d){
-  return `<div class="noprint row"><button class="s" onclick="pjBack()">← رجوع</button><button class="s" onclick="pjExp()">📤 تصدير التقرير</button></div><div class="card"><div class="mu">برج 26 — أبراج الصفوة · ${new Date().toLocaleDateString('ar-EG')}</div><h2 style="margin-top:4px">${esc(d.title)}</h2>${d.sum.map(r=>`<div class="row"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}</div>`
+  return `<div class="noprint row"><button class="s" onclick="pjBack()">← رجوع</button><button class="s" onclick="pjExp()">📤 تصدير التقرير</button></div><div class="card"><div class="rph"><img class="rpl" src="logo.png" alt="أبراج الصفوة"><div style="min-width:0"><div class="mu">برج 26 — أبراج الصفوة · ${new Date().toLocaleDateString('ar-EG')}</div><h2 style="margin-top:4px">${esc(d.title)}</h2></div></div>${d.sum.map(r=>`<div class="row"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}</div>`
     +d.secs.map(s=>s.all?`<div class="pjp">${pjTbl(s)}</div>`:pjTbl(s)).join('');
 }
 window.pjExp=()=>{
@@ -3107,7 +3107,7 @@ window.pjDo=k=>{
   const d=pjRep();
   const go=()=>{
     const wb=XLSX.utils.book_new();wb.Workbook={Views:[{RTL:true}]};
-    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([[d.title],...d.sum]),'ملخص');
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['أبراج الصفوة — برج 26'],[d.title],...d.sum]),'ملخص');
     d.secs.forEach((s,i)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([s.head,...s.rows]),(s.name||'ورقة'+i).replace(/[\\\/?*\[\]:]/g,'').slice(0,28)));
     XLSX.writeFile(wb,'project-report.xlsx');
   };
