@@ -242,7 +242,7 @@ async function nFlushLoop(){
     const r=await fetch(NOTIFY_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},redirect:'follow',keepalive:true,body:JSON.stringify({event:it.event,ref:it.ref,idToken})});
     const j=await r.json();
     if(j&&j.ok){nqSet(nq().filter(x=>x.id!==it.id));continue}
-    if(['shape','token','role','doc','auth'].includes(j&&j.err)||++it.tries>=3){nqSet(nq().filter(x=>x.id!==it.id));continue}
+    if(['shape','token','role','doc','auth'].includes(j&&j.err)||++it.tries>=12){nqSet(nq().filter(x=>x.id!==it.id));continue}
     nqSet(nq().map(x=>x.id===it.id?it:x));break;
   }
 }
