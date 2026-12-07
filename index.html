@@ -25,6 +25,7 @@ nav button{background:none;color:var(--mu);padding:8px 10px;font-size:14px;white
 nav button.on{color:var(--pr);font-weight:700}
 .dot{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;line-height:1;box-shadow:0 0 0 2px var(--bg);direction:ltr;pointer-events:none}
 .bellwrap{position:relative;display:inline-flex;align-items:center;justify-content:center}
+.hdr{display:inline-flex;align-items:center;gap:8px}
 #bellb{padding:6px 9px;margin:2px}
 /* ===== الشاشة الرئيسية: كروت الأقسام ===== */
 .hm-title{font-size:15px;font-weight:800;color:var(--mu);margin:16px 0 4px}
@@ -678,7 +679,7 @@ function draw(){
   startData();
   const nAnn=S.ann.filter(a=>a.ts>seen).length;
   const nBell=S.notifs.filter(a=>a.ts>bellSeen).length;
-  root.innerHTML=`<div class="row"><h1>🏢 برج 26</h1><span class="bellwrap"><button class="s" id="bellb" onclick="bellView()">🔔</button>${nBell?`<span class="dot">${nBell>9?'+9':nBell}</span>`:''}</span> <button class="s" onclick="out()">خروج</button></span></div><div class="mu">${esc(me.name)} — ${superadmin?'مدير':roleLabel(me)}</div><div id="bk"></div><div id="v"></div>`;
+  root.innerHTML=`<div class="row"><h1>🏢 برج 26</h1><span class="hdr"><span class="bellwrap"><button class="s" id="bellb" onclick="bellView()">🔔</button>${nBell?`<span class="dot">${nBell>9?'+9':nBell}</span>`:''}</span> <button class="s" onclick="out()">خروج</button></span></div><div class="mu">${esc(me.name)} — ${superadmin?'مدير':roleLabel(me)}</div><div id="bk"></div><div id="v"></div>`;
   if(tab==='home'){vHome();pendBar();return}
   const bk=document.getElementById('bk');
   if(bk)bk.innerHTML='<div class="hm-back"><button onclick="home()">→ الرئيسية</button></div>';
