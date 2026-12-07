@@ -650,10 +650,8 @@ window.addAnn=()=>{const t=$('#t').value.trim();if(t)wr(async()=>{const id=uidg(
 const payLinkURL=()=>{const u=String((S.set&&S.set.instapay)||'').trim();return /^https?:\/\//i.test(u)?u:''};
 const payBtnHTML=()=>{const u=payLinkURL();return u?`<a class="paybtn" href="${esc(u)}" target="_blank" rel="noopener noreferrer">ادفع بإنستاباي</a>`:''};
 function vDues(){
-  const d=[...S.dues].sort((a,b)=>b.month.localeCompare(a.month)),unpaid=d.filter(x=>x.status==='unpaid'),owe=unpaid.reduce((s,x)=>s+(+x.amount||0),0);
-  const dueMonths=[...new Set(unpaid.map(x=>String(x.month||'')).filter(Boolean))].sort((a,b)=>b.localeCompare(a));
-  const dueSub=owe?(dueMonths.length?'الرسوم عن: '+dueMonths.join('، '):'الرسوم عن شهور غير محددة'):'كل رسومك المسجلة مدفوعة';
-  $('#v').innerHTML=`<div class="card"><div class="mu">المتبقي عليك</div><div class="duebig ${owe?'bad':'ok'}">${owe?'عليك '+owe+' جنيه':'مفيش عليك حاجة'}</div><div class="duesub">${esc(dueSub)}</div></div>${payBtnHTML()}${S.set.text?`<div class="card paytick"><b>طريقة السداد</b><div class="tick" aria-label="${esc(S.set.text)}"><div class="tick-run" style="animation-duration:${Math.max(14,Math.min(38,Math.round(String(S.set.text).length/5)))}s"><span class="tick-item">${esc(S.set.text)}</span><span class="tick-item" aria-hidden="true">${esc(S.set.text)}</span></div></div></div>`:''}`+(d.map(x=>`<div class="card"><div class="row"><span>${esc(x.month)} · ${esc(x.amount)} جنيه</span><b class="${x._pw?'bad':ST[x.status][1]}">${x._pw?'⏳ لم يُرسل بعد':ST[x.status][0]}</b></div>${x.status==='unpaid'?`<button onclick="pick('${x.id}')">📷 رفع إيصال التحويل</button>`:''}</div>`).join('')||'<div class="mu">لا توجد رسوم</div>')+'<input id="f" type="file" accept="image/*" hidden>';
+  const d=[...S.dues].sort((a,b)=>b.month.localeCompare(a.month));
+  $('#v').innerHTML=`<div class="card"><div class="mu">المتبقي عليك</div><div id="oweBox"><div class="duebig">…</div><div class="duesub">جارٍ تحميل الرسوم…</div></div></div>${payBtnHTML()}${S.set.text?`<div class="card paytick"><b>طريقة السداد</b><div class="tick" aria-label="${esc(S.set.text)}"><div class="tick-run" style="animation-duration:${Math.max(14,Math.min(38,Math.round(String(S.set.text).length/5)))}s"><span class="tick-item">${esc(S.set.text)}</span><span class="tick-item" aria-hidden="true">${esc(S.set.text)}</span></div></div></div>`:''}`+(d.map(x=>`<div class="card"><div class="row"><span>${esc(x.month)} · ${esc(x.amount)} جنيه</span><b class="${x._pw?'bad':ST[x.status][1]}">${x._pw?'⏳ لم يُرسل بعد':ST[x.status][0]}</b></div>${x.status==='unpaid'?`<button onclick="pick('${x.id}')">📷 رفع إيصال التحويل</button>`:''}</div>`).join('')||'<div class="mu">لا توجد رسوم</div>')+'<input id="f" type="file" accept="image/*" hidden>';
 }
 let pid=null;
 window.pick=id=>{pid=id;const f=$('#f');f.value='';f.onchange=()=>f.files[0]&&upload(f.files[0]);f.click()};
@@ -2097,11 +2095,20 @@ vDues=function(){
 
   const totalOwe=monthlyOwe+projectOwe;
 
-  const totalBox=document.querySelector('#v .card h1');
+  const oweBox=document.querySelector('#v #oweBox');
 
-  if(totalBox){
-    totalBox.textContent=totalOwe+' جنيه';
-    totalBox.className=totalOwe?'bad':'ok';
+  if(oweBox&&ready.dues){
+    const oweMonths=[...new Set(
+      S.dues
+        .filter(x=>x.status==='unpaid'&&!isAdvance(x))
+        .map(x=>String(x.month||''))
+        .filter(Boolean)
+    )].sort((a,b)=>b.localeCompare(a));
+    const oweParts=[];
+    if(oweMonths.length)oweParts.push('الرسوم عن: '+oweMonths.join('، '));
+    if(projectOwe>0)oweParts.push('مشاريع: '+projectOwe+' جنيه');
+    const oweSub=oweParts.length?oweParts.join(' · '):'كل رسومك المسجلة مدفوعة';
+    oweBox.innerHTML=`<div class="duebig ${totalOwe?'bad':'ok'}">${totalOwe?'عليك '+totalOwe+' جنيه':'مفيش عليك حاجة'}</div><div class="duesub">${esc(oweSub)}</div>`;
   }
 
   document.querySelectorAll('#v .card').forEach(card=>{
