@@ -577,7 +577,7 @@ function startData(){
   }else if(tab==='res'&&admin){
     subResidents();
   }else if(tab==='rep'&&admin){
-    if(rp.v==='sum')repAggFetch();else subDues('all');
+    if(rp.v==='sum')repAggFetch();else if(rp.v==='arr')arrFetch();else subDues('all');
     subResidents();
   }else if(tab==='pj'){
     if(admin)subResidents();
@@ -2494,6 +2494,7 @@ let rp={v:'sum',m:month0(),u:UNITS[0].id,y:String(new Date().getFullYear())};
 const stL=s=>(ST[s]||[s])[0];
 const unitName=u=>{const x=S.users.find(z=>z.role!=='admin'&&z.unit===u);return x?x.name:''};
 let repAgg=null,repAggKey=null,repAggBusy=false,repRows=[],repRowsKey=null,repRowsBusy=false,repRowsDone=false,repRowsCursor=null,repErr='';
+let arrRows=null,arrKey=null,arrBusy=false,arrErr='';
 const REP_PAGE=100;
 function repKey(){return rp.v+'|'+(rp.v==='sum'?rp.m:rp.v==='ann'?rp.u+'|'+rp.y:'all')}
 function repRowsReset(){repRows=[];repRowsKey=null;repRowsDone=false;repRowsCursor=null}
@@ -2528,6 +2529,17 @@ async function repRowsFetch(more){
   }catch(e){console.warn('rep rows',e&&(e.code||e.message));repErr=(e&&(e.code||e.message))||'error'}
   finally{repRowsBusy=false;draw()}
 }
+async function arrFetch(){
+  if(rp.v!=='arr')return;
+  if(arrKey==='arr'||arrBusy)return;
+  arrBusy=true;draw();
+  try{
+    const snap=await getDocs(query(collection(db,'dues'),where('status','!=','paid')));
+    arrRows=snap.docs.map(d=>({id:d.id,...d.data()}));
+    arrKey='arr';arrErr='';
+  }catch(e){console.warn('arr',e&&(e.code||e.message));arrRows=null;arrErr=(e&&(e.code||e.message))||'error'}
+  finally{arrBusy=false;draw()}
+}
 function repData(){
   const D=(rp.v==='sum')?repRows:S.dues,num=x=>+x.amount||0;
   if(rp.v==='sum'){
@@ -2542,8 +2554,8 @@ function repData(){
   }
   if(rp.v==='arr'){
     const g={};
-    D.filter(x=>x.status!=='paid').forEach(x=>{const o=g[x.unit]||(g[x.unit]={n:0,a:0,p:0});o.n++;if(x.status==='pending')o.p+=num(x);else o.a+=num(x)});
-    const ks=Object.keys(g).sort((a,b)=>g[b].a-g[a].a);
+    (arrRows||D.filter(x=>x.status!=='paid')).forEach(x=>{if(x.status==='paid')return;const o=g[x.unit]||(g[x.unit]={n:0,a:0,p:0});o.n++;if(x.status==='pending')o.p+=num(x);else o.a+=num(x)});
+    const ks=Object.keys(g).sort((a,b)=>(g[b].a-g[a].a)||(g[b].p-g[a].p)||String(a).localeCompare(String(b),'en',{numeric:true}));
     return{title:'كشف المتأخرات',
       sum:[['عدد الوحدات المتأخرة',ks.filter(k=>g[k].a>0).length],['إجمالي المتأخرات',ks.reduce((s,k)=>s+g[k].a,0)],['قيد المراجعة',ks.reduce((s,k)=>s+g[k].p,0)]],
       head:['الوحدة','الساكن','عدد الأشهر','المتأخر','قيد المراجعة'],
@@ -2563,7 +2575,7 @@ function repRender(){
     :rp.v==='ann'?`<select onchange="rpSet('u',this.value)">${UNITS.map(u=>`<option value="${u.id}" ${u.id===rp.u?'selected':''}>${u.label}</option>`).join('')}</select><select onchange="rpSet('y',this.value)">${yrs.map(y=>`<option value="${y}" ${y===rp.y?'selected':''}>${y==='all'?'كل الأشهر':y}</option>`).join('')}</select>`:'';
   v.innerHTML=`<div id="rep"><div class="card noprint"><select onchange="rpSet('v',this.value)">${[['sum','تقرير التحصيل الشهري'],['arr','كشف المتأخرات'],['ann','كشف حساب وحدة']].map(o=>`<option value="${o[0]}" ${o[0]===rp.v?'selected':''}>${o[1]}</option>`).join('')}</select>${ctrl}<button onclick="rpExport()">📤 تصدير التقرير</button></div>
   <div class="card"><div class="rph"><img class="rpl" src="logo.png" alt="أبراج الصفوة"><div style="min-width:0"><div class="mu">برج 26 — أبراج الصفوة · ${new Date().toLocaleDateString('ar-EG')}</div><h2 style="margin-top:4px">${esc(d.title)}</h2></div></div>${(d.sum||[]).map(r=>`<div class="row"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}</div>
-  ${(rp.v==='sum'&&repRowsKey!==repKey())?`<div class="card"><div class="mu">تفاصيل الشهر تُحمَّل عند الطلب حتى لا تُقرأ كل مرة.</div><button onclick="repLoadRows()">عرض تفاصيل الشهر (${repAgg?repAgg.paid.n+repAgg.pending.n+repAgg.unpaid.n:'…'} صف)</button>${repErr?`<div class="mu bad">${esc(repErr)}</div>`:''}</div>`:`
+  ${(rp.v==='sum'&&repRowsKey!==repKey())?`<div class="card"><div class="mu">تفاصيل الشهر تُحمَّل عند الطلب حتى لا تُقرأ كل مرة.</div><button onclick="repLoadRows()">عرض تفاصيل الشهر (${repAgg?repAgg.paid.n+repAgg.pending.n+repAgg.unpaid.n:'…'} صف)</button>${repErr?`<div class="mu bad">${esc(repErr)}</div>`:''}</div>`:(rp.v==='arr'&&!arrKey)?`<div class="card"><div class="mu">بيتحمّل كشف المتأخرات… (بيقرا الرسوم غير المدفوعة بس)</div>${arrErr?`<div class="mu bad">${esc(arrErr)}</div>`:''}</div>`:`
   <div class="card" style="overflow-x:auto"><table class="rt"><tr>${d.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>${d.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${d.head.length}" class="mu">لا توجد بيانات</td></tr>`}</table></div>`}</div>`;
 }
 const repName=()=>'report-'+rp.v+'-'+(rp.v==='sum'?rp.m:rp.v==='ann'?rp.u+'-'+rp.y:'arrears');
@@ -2628,8 +2640,8 @@ window.repLoadMore=()=>{repRowsFetch(true)};
 window.rpSet=(k,val)=>{
   rp[k]=val;repMo.disconnect();
   try{
-    repRowsReset();repAgg=null;repAggKey=null;
-    if(admin){if(rp.v==='sum'){repAggFetch()}else{subDues('all')}}
+    repRowsReset();repAgg=null;repAggKey=null;arrRows=null;arrKey=null;arrErr='';
+    if(admin){if(rp.v==='sum'){repAggFetch()}else if(rp.v==='arr'){arrFetch()}else{subDues('all')}}
     repRender();
   }finally{repMo.takeRecords();repWatch()}
 };
