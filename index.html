@@ -78,6 +78,8 @@ table.rt td[data-label]::before,table.pjt td[data-label]::before{content:attr(da
 .paytick .tick-item{font-size:14px;font-weight:800;color:var(--pr);padding-inline-end:56px}
 .paybtn{display:block;text-align:center;text-decoration:none;font-weight:800;font-size:15px;padding:14px 16px;margin:0 0 10px;border-radius:12px;background:linear-gradient(135deg,#d8b96a,#b8912f);color:#231a06;border:1px solid #b8912f}
 .paybtn:active{transform:translateY(1px)}
+.duebig{font-size:34px;font-weight:900;line-height:1.3;margin:6px 0 2px}
+.duesub{font-size:13px;opacity:.75;margin-top:4px}
 @keyframes t26tick{from{transform:translateX(0)}to{transform:translateX(50%)}}
 @media (prefers-reduced-motion:reduce){
   .paytick .tick-run{animation:none;white-space:normal;display:block;padding:0 12px}
@@ -569,6 +571,7 @@ function startData(){
     if(superadmin)sub('pollFeedback',c('pollFeedback'));
     else sub('myPollFeedback',query(c('pollFeedback'),where('uid','==',auth.currentUser.uid)));
   }else if(tab==='exp'&&admin){
+    expFormOpen=false;
     sub('expenses',superadmin?c('expenses'):query(c('expenses'),where('createdBy','==',auth.currentUser.uid)));
   }else if(tab==='cash'&&superadmin){
     cashLoad();sub('expenses',c('expenses'));
@@ -648,8 +651,8 @@ window.addAnn=()=>{const t=$('#t').value.trim();if(t)wr(async()=>{const id=uidg(
 const payLinkURL=()=>{const u=String((S.set&&S.set.instapay)||'').trim();return /^https?:\/\//i.test(u)?u:''};
 const payBtnHTML=()=>{const u=payLinkURL();return u?`<a class="paybtn" href="${esc(u)}" target="_blank" rel="noopener noreferrer">ادفع بإنستاباي</a>`:''};
 function vDues(){
-  const d=[...S.dues].sort((a,b)=>b.month.localeCompare(a.month)),owe=d.filter(x=>x.status==='unpaid').reduce((s,x)=>s+(+x.amount||0),0);
-  $('#v').innerHTML=`<div class="card"><div class="mu">المتبقي عليك</div><h1 class="${owe?'bad':'ok'}">${owe} جنيه</h1></div>${payBtnHTML()}${S.set.text?`<div class="card paytick"><b>طريقة السداد</b><div class="tick" aria-label="${esc(S.set.text)}"><div class="tick-run" style="animation-duration:${Math.max(14,Math.min(38,Math.round(String(S.set.text).length/5)))}s"><span class="tick-item">${esc(S.set.text)}</span><span class="tick-item" aria-hidden="true">${esc(S.set.text)}</span></div></div></div>`:''}`+(d.map(x=>`<div class="card"><div class="row"><span>${esc(x.month)} · ${esc(x.amount)} جنيه</span><b class="${x._pw?'bad':ST[x.status][1]}">${x._pw?'⏳ لم يُرسل بعد':ST[x.status][0]}</b></div>${x.status==='unpaid'?`<button onclick="pick('${x.id}')">📷 رفع إيصال التحويل</button>`:''}</div>`).join('')||'<div class="mu">لا توجد رسوم</div>')+'<input id="f" type="file" accept="image/*" hidden>';
+  const d=[...S.dues].sort((a,b)=>b.month.localeCompare(a.month));
+  $('#v').innerHTML=`<div class="card"><div class="mu">المتبقي عليك</div><div id="oweBox"><div class="duebig">…</div><div class="duesub">جارٍ تحميل الرسوم…</div></div></div>${payBtnHTML()}${S.set.text?`<div class="card paytick"><b>طريقة السداد</b><div class="tick" aria-label="${esc(S.set.text)}"><div class="tick-run" style="animation-duration:${Math.max(14,Math.min(38,Math.round(String(S.set.text).length/5)))}s"><span class="tick-item">${esc(S.set.text)}</span><span class="tick-item" aria-hidden="true">${esc(S.set.text)}</span></div></div></div>`:''}`+(d.map(x=>`<div class="card"><div class="row"><span>${esc(x.month)} · ${esc(x.amount)} جنيه</span><b class="${x._pw?'bad':ST[x.status][1]}">${x._pw?'⏳ لم يُرسل بعد':ST[x.status][0]}</b></div>${x.status==='unpaid'?`<button onclick="pick('${x.id}')">📷 رفع إيصال التحويل</button>`:''}</div>`).join('')||'<div class="mu">لا توجد رسوم</div>')+'<input id="f" type="file" accept="image/*" hidden>';
 }
 let pid=null;
 window.pick=id=>{pid=id;const f=$('#f');f.value='';f.onchange=()=>f.files[0]&&upload(f.files[0]);f.click()};
@@ -1674,6 +1677,7 @@ function vCash(){
   `;
 }
 
+let expFormOpen=false;
 function vExpenses(){
   const allExpenses=S.expenses.slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
   const list=filteredExpenses(allExpenses);
@@ -1705,14 +1709,15 @@ function vExpenses(){
     return;
   }
   $('#v').innerHTML=`
-    <div class="card"><h2>إدخال مصروف</h2>
+    ${expFormOpen?`<div class="card"><div class="row"><h2>إدخال مصروف</h2><button class="s" onclick="expFormToggle(false)">إغلاق ✕</button></div>
       <input id="exTitle" placeholder="نوع المصروف، مثل: فاتورة كهرباء أو صيانة"><input id="exAmount" type="number" min="0.01" step="0.01" placeholder="قيمة المصروف بالجنيه"><textarea id="exDescription" rows="3" placeholder="تفاصيل المصروف أو سبب الدفع"></textarea>
-      <div class="mu">تاريخ المصروف</div><input id="exSpentAt" type="date" value="${new Date().toISOString().slice(0,10)}"><div class="mu">صورة الإيصال (اختياري)</div><input id="exReceipt" type="file" accept="image/*"><button onclick="addExpense()">حفظ المصروف للمراجعة</button>
-    </div>${expenseFilterBox(allExpenses)}<h2>المصروفات التي أدخلتها</h2>
+      <div class="mu">تاريخ المصروف</div><input id="exSpentAt" type="date" value="${new Date().toISOString().slice(0,10)}"><div class="mu">صورة الإيصال (اختياري)</div><input id="exReceipt" type="file" accept="image/*"><button onclick="addExpense()">حفظ المصروف للمراجعة</button><button class="s" onclick="expFormToggle(false)">إلغاء</button>
+    </div>`:`<div class="card"><button onclick="expFormToggle(true)">+ إضافة مصروف</button><div class="mu">اضغط لإدخال مصروف جديد</div></div>`}${expenseFilterBox(allExpenses)}<h2>المصروفات التي أدخلتها</h2>
     ${list.map(x=>`<div class="card"><div class="row"><b>${esc(x.title||'مصروف')}</b><span class="${x.status==='pending'?'wn':x.status==='approved'?'ok':'bad'}">${x.status==='pending'?'بانتظار المراجعة':x.status==='approved'?'معتمد':'مرفوض'}</span></div><div>القيمة: <b>${esc(x.amount||0)} جنيه</b></div><div>التاريخ: ${esc(x.spentAt||'—')}</div><div class="mu">${esc(x.description||'لا توجد تفاصيل')}</div>${x.receipt?`<button class="s" onclick="showExpenseReceipt('${x.id}')">عرض إيصال المصروف</button>`:''}${x.reviewNote?`<div class="mu">ملاحظة المراجعة: ${esc(x.reviewNote)}</div>`:''}</div>`).join('')||'<div class="mu">لم تدخل أي مصروفات بعد</div>'}
   `;
 }
 
+window.expFormToggle=o=>{expFormOpen=!!o;draw()};
 window.reviewExpense=async(id,status)=>{
   if(!superadmin)return alert('ليس لديك صلاحية مراجعة المصروفات');
   const x=S.expenses.find(e=>e.id===id);
@@ -1806,6 +1811,7 @@ window.addExpense=()=>{
     const eid=uidg();
     await setDoc(doc(db,'expenses',eid),data);
     pushNotify('expense_new',eid);
+    expFormOpen=false;
     alert('تم تسجيل المصروف وإرساله إلى المدير للمراجعة');
     draw();
   });
@@ -2093,11 +2099,20 @@ vDues=function(){
 
   const totalOwe=monthlyOwe+projectOwe;
 
-  const totalBox=document.querySelector('#v .card h1');
+  const oweBox=document.querySelector('#v #oweBox');
 
-  if(totalBox){
-    totalBox.textContent=totalOwe+' جنيه';
-    totalBox.className=totalOwe?'bad':'ok';
+  if(oweBox&&ready.dues){
+    const oweMonths=[...new Set(
+      S.dues
+        .filter(x=>x.status==='unpaid'&&!isAdvance(x))
+        .map(x=>String(x.month||''))
+        .filter(Boolean)
+    )].sort((a,b)=>b.localeCompare(a));
+    const oweParts=[];
+    if(oweMonths.length)oweParts.push('الرسوم عن: '+oweMonths.join('، '));
+    if(projectOwe>0)oweParts.push('مشاريع: '+projectOwe+' جنيه');
+    const oweSub=oweParts.length?oweParts.join(' · '):'كل رسومك المسجلة مدفوعة';
+    oweBox.innerHTML=`<div class="duebig ${totalOwe?'bad':'ok'}">${totalOwe?'عليك '+totalOwe+' جنيه':'مفيش عليك حاجة'}</div><div class="duesub">${esc(oweSub)}</div>`;
   }
 
   document.querySelectorAll('#v .card').forEach(card=>{
