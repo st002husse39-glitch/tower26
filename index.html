@@ -1807,13 +1807,15 @@ async function expScanMonths(){
 function expLoadPending(){
   if(!superadmin)return;
   if(expPendingStop)return;
-  expPendingBusy=true;draw();
+  expPendingBusy=true;
   try{
-    expPendingStop=onSnapshot(query(collection(db,'expenses'),where('status','==','pending'),limit(50)),s=>{
+    const stop=onSnapshot(query(collection(db,'expenses'),where('status','==','pending'),limit(50)),s=>{
       expPending=s.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>String(y.spentAt||'').localeCompare(String(x.spentAt||'')));
       expPendingBusy=false;draw();
     },e=>{console.warn('exp pending',e&&(e.code||e.message));expPendingBusy=false;expPendingStop=null;draw()});
-  }catch(e){console.warn('exp pending',e&&(e.code||e.message));expPendingBusy=false;expPendingStop=null;draw()}
+    expPendingStop=stop;
+  }catch(e){console.warn('exp pending',e&&(e.code||e.message));expPendingBusy=false;expPendingStop=null}
+  draw();
 }
 window.expSetMode=m=>{
   expMode=m;expMonths=new Set();expPanelOpen=false;expMore=[];expAgg=null;expReset();
