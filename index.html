@@ -1772,12 +1772,16 @@ async function expAggLoad(force){
   if(expAggBusy)return;
   expAggBusy=true;
   try{
-    let n=0,total=0;
+    let n=0,total=0,an=0,at=0,afail=0;
     for(const r of expRuns){
       const s=await getAggregateFromServer(query(collection(db,'expenses'),...expParts(r)),{n:count(),total:sum('amount')});
       n+=+s.data().n||0;total+=+s.data().total||0;
+      try{
+        const a=await getAggregateFromServer(query(collection(db,'expenses'),...expParts(r),where('status','==','approved')),{n:count(),total:sum('amount')});
+        an+=+a.data().n||0;at+=+a.data().total||0;
+      }catch(e){afail=1;console.warn('exp agg approved',e&&(e.code||e.message))}
     }
-    expAgg={key:key,n:n,total:total};
+    expAgg={key:key,n:n,total:total,an:afail?null:an,at:afail?null:at};
   }catch(e){console.warn('exp agg',e&&(e.code||e.message));expAgg=null}
   finally{expAggBusy=false;draw()}
 }
@@ -1848,12 +1852,21 @@ function expPanel(){
     ${expScanBusy?'<div class="mu">بيدوّر على الشهور اللي فيها مصروفات…</div>':(rows||'<div class="mu">مفيش شهور فيها مصروفات</div>')}
     <div class="row"><button onclick="expApplyPick()">تطبيق</button><button class="s" onclick="expClearPick()">مسح</button></div></div>`;
 }
+function expPendingPeriod(){
+  const ids=new Set(expRows().map(x=>x.id));
+  const src=superadmin?expPending.filter(x=>ids.has(x.id)):expRows().filter(x=>x.status==='pending');
+  return {n:src.length,sum:src.reduce((a,x)=>a+(+x.amount||0),0)};
+}
 function expToolbar(){
   const key=expMode+'|'+expRuns.map(r=>r.a+':'+r.b).join(',');
   const t=(expAgg&&expAgg.key===key)?expAgg:null;
+  const pend=expPendingPeriod();
+  const apN=(t&&t.an!=null)?t.an:null, apT=(t&&t.at!=null)?t.at:null;
+  const rejN=(t&&t.an!=null)?Math.max(0,t.n-t.an-pend.n):null;
+  const cnt=t?(apN!=null?(apN+' معتمد · '+pend.n+' مستني'+(rejN?' · '+rejN+' مرفوض':'')):t.n+' مصروف'):'…';
   const on=' style="background:#c9a44f;color:#111"';
-  return `<div class="card"><div class="row"><b>مصروفات ${esc(expLabel())}</b><span class="mu">${t?t.n+' مصروف':'…'}</span></div>
-    <div>الإجمالي: <b>${t?money(t.total)+' جنيه':'…'}</b></div>
+  return `<div class="card"><div class="row"><b>مصروفات ${esc(expLabel())}</b><span class="mu">${cnt}</span></div>
+    <div>${apT!=null?`الإجمالي المعتمد: <b>${money(apT)} جنيه</b>${pend.sum>0?` <span class="wn">+ ${money(pend.sum)} مستني</span>`:''}`:(t?`الإجمالي: <b>${money(t.total)} جنيه</b>`:'الإجمالي: <b>…</b>')}</div>
     <div class="mu">بيتحمّل آخر 20 مصروف للفترة المختارة. وسّع بـ«حمّل المزيد» أو ضيّق الفترة.</div>
     <div class="row" style="flex-wrap:wrap;gap:6px">
       <button class="s"${expMode==='month'?on:''} onclick="expSetMode('month')">الشهر الحالي</button>
