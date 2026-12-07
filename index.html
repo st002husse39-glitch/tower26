@@ -577,7 +577,8 @@ function startData(){
   }else if(tab==='res'&&admin){
     subResidents();
   }else if(tab==='rep'&&admin){
-    subDues('all');subResidents();
+    if(rp.v==='sum')repAggFetch();else subDues('all');
+    subResidents();
   }else if(tab==='pj'){
     if(admin)subResidents();
     syncPjSubscription();
@@ -2492,12 +2493,50 @@ window.setD=(id,s)=>{
 let rp={v:'sum',m:month0(),u:UNITS[0].id,y:String(new Date().getFullYear())};
 const stL=s=>(ST[s]||[s])[0];
 const unitName=u=>{const x=S.users.find(z=>z.role!=='admin'&&z.unit===u);return x?x.name:''};
+let repAgg=null,repAggKey=null,repAggBusy=false,repRows=[],repRowsKey=null,repRowsBusy=false,repRowsDone=false,repRowsCursor=null,repErr='';
+const REP_PAGE=100;
+function repKey(){return rp.v+'|'+(rp.v==='sum'?rp.m:rp.v==='ann'?rp.u+'|'+rp.y:'all')}
+function repRowsReset(){repRows=[];repRowsKey=null;repRowsDone=false;repRowsCursor=null}
+async function repAggFetch(){
+  if(rp.v!=='sum')return;
+  const key=repKey();
+  if(repAggKey===key||repAggBusy)return;
+  repAggBusy=true;draw();
+  try{
+    const out={};
+    for(const st of ['paid','pending','unpaid']){
+      const r=await getAggregateFromServer(query(collection(db,'dues'),where('month','==',rp.m),where('status','==',st)),{n:count(),total:sum('amount')});
+      out[st]={n:+r.data().n||0,sum:+r.data().total||0};
+    }
+    repAgg=out;repAggKey=key;repErr='';
+  }catch(e){console.warn('rep agg',e&&(e.code||e.message));repAgg=null;repErr=(e&&(e.code||e.message))||'error'}
+  finally{repAggBusy=false;draw()}
+}
+async function repRowsFetch(more){
+  const key=repKey();
+  if(repRowsKey!==key){repRowsReset();repRowsKey=key}
+  if(repRowsBusy)return;
+  repRowsBusy=true;draw();
+  try{
+    let parts=rp.v==='sum'?[where('month','==',rp.m)]:rp.v==='ann'?[where('unit','==',rp.u)]:[where('status','in',['pending','unpaid'])];
+    if(more&&repRowsCursor)parts=parts.concat([startAfter(repRowsCursor)]);
+    const snap=await getDocs(query(collection(db,'dues'),...parts,limit(REP_PAGE)));
+    const add=snap.docs.map(d=>({id:d.id,...d.data()}));
+    repRows=more?repRows.concat(add):add;
+    repRowsCursor=snap.docs.length?snap.docs[snap.docs.length-1]:repRowsCursor;
+    repRowsDone=snap.docs.length<REP_PAGE;repErr='';
+  }catch(e){console.warn('rep rows',e&&(e.code||e.message));repErr=(e&&(e.code||e.message))||'error'}
+  finally{repRowsBusy=false;draw()}
+}
 function repData(){
-  const D=S.dues,num=x=>+x.amount||0;
+  const D=(rp.v==='sum')?repRows:S.dues,num=x=>+x.amount||0;
   if(rp.v==='sum'){
     const l=D.filter(x=>x.month===rp.m),sm=f=>l.filter(f).reduce((s,x)=>s+num(x),0),tot=sm(()=>true),pd=sm(x=>x.status==='paid');
+    const A=(repAgg&&repAggKey===repKey())?repAgg:null;
+    const sum=A?(()=>{const t=A.paid.sum+A.pending.sum+A.unpaid.sum;return[['إجمالي المطلوب',t],['المحصّل',A.paid.sum],['قيد المراجعة',A.pending.sum],['غير مدفوع',A.unpaid.sum],['نسبة التحصيل',(t?Math.round(A.paid.sum*100/t):0)+'%']]})()
+      :[['إجمالي المطلوب',tot],['المحصّل',pd],['قيد المراجعة',sm(x=>x.status==='pending')],['غير مدفوع',sm(x=>x.status==='unpaid')],['نسبة التحصيل',(tot?Math.round(pd*100/tot):0)+'%']];
     return{title:'تقرير التحصيل الشهري — '+rp.m,
-      sum:[['إجمالي المطلوب',tot],['المحصّل',pd],['قيد المراجعة',sm(x=>x.status==='pending')],['غير مدفوع',sm(x=>x.status==='unpaid')],['نسبة التحصيل',(tot?Math.round(pd*100/tot):0)+'%']],
+      sum:sum,
       head:['الوحدة','الساكن','المبلغ','الحالة','تاريخ السداد','طريقة التأكيد'],
       rows:[...l].sort((a,b)=>a.unit.localeCompare(b.unit,'en',{numeric:true})).map(x=>[ulabel(x.unit),unitName(x.unit),x.amount,stL(x.status),dateValue(x.paidAt),confirmLabel(x)])};
   }
@@ -2524,10 +2563,12 @@ function repRender(){
     :rp.v==='ann'?`<select onchange="rpSet('u',this.value)">${UNITS.map(u=>`<option value="${u.id}" ${u.id===rp.u?'selected':''}>${u.label}</option>`).join('')}</select><select onchange="rpSet('y',this.value)">${yrs.map(y=>`<option value="${y}" ${y===rp.y?'selected':''}>${y==='all'?'كل الأشهر':y}</option>`).join('')}</select>`:'';
   v.innerHTML=`<div id="rep"><div class="card noprint"><select onchange="rpSet('v',this.value)">${[['sum','تقرير التحصيل الشهري'],['arr','كشف المتأخرات'],['ann','كشف حساب وحدة']].map(o=>`<option value="${o[0]}" ${o[0]===rp.v?'selected':''}>${o[1]}</option>`).join('')}</select>${ctrl}<button onclick="rpExport()">📤 تصدير التقرير</button></div>
   <div class="card"><div class="mu">برج 26 — أبراج الصفوة · ${new Date().toLocaleDateString('ar-EG')}</div><h2 style="margin-top:4px">${esc(d.title)}</h2>${(d.sum||[]).map(r=>`<div class="row"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}</div>
-  <div class="card" style="overflow-x:auto"><table class="rt"><tr>${d.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>${d.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${d.head.length}" class="mu">لا توجد بيانات</td></tr>`}</table></div></div>`;
+  ${(rp.v==='sum'&&repRowsKey!==repKey())?`<div class="card"><div class="mu">تفاصيل الشهر تُحمَّل عند الطلب حتى لا تُقرأ كل مرة.</div><button onclick="repLoadRows()">عرض تفاصيل الشهر (${repAgg?repAgg.paid.n+repAgg.pending.n+repAgg.unpaid.n:'…'} صف)</button>${repErr?`<div class="mu bad">${esc(repErr)}</div>`:''}</div>`:`
+  <div class="card" style="overflow-x:auto"><table class="rt"><tr>${d.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>${d.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${d.head.length}" class="mu">لا توجد بيانات</td></tr>`}</table></div>`}</div>`;
 }
 const repName=()=>'report-'+rp.v+'-'+(rp.v==='sum'?rp.m:rp.v==='ann'?rp.u+'-'+rp.y:'arrears');
-window.rpCsv=()=>{
+window.rpCsv=async()=>{
+  if(rp.v==='sum'&&repRowsKey!==repKey()){await repRowsFetch(false);}
   const d=repData(),q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
   const lines=[[d.title],...(d.sum||[]),[],d.head,...d.rows].map(r=>r.map(q).join(','));
   const a=document.createElement('a');
@@ -2535,7 +2576,8 @@ window.rpCsv=()=>{
   a.download=repName()+'.csv';
   document.body.appendChild(a);a.click();a.remove();
 };
-window.rpExport=()=>{
+window.rpExport=async()=>{
+  if(rp.v==='sum'&&repRowsKey!==repKey()){await repRowsFetch(false);}
   const o=document.createElement('div');
   o.id='expm';
   o.style.cssText='position:fixed;inset:0;background:#000a;z-index:20;display:flex;align-items:center;justify-content:center;padding:20px';
@@ -2581,7 +2623,16 @@ function repSync(){
     }
   }finally{repMo.takeRecords();repWatch()}
 }
-window.rpSet=(k,val)=>{rp[k]=val;repMo.disconnect();try{repRender()}finally{repMo.takeRecords();repWatch()}};
+window.repLoadRows=()=>{repRowsFetch(false)};
+window.repLoadMore=()=>{repRowsFetch(true)};
+window.rpSet=(k,val)=>{
+  rp[k]=val;repMo.disconnect();
+  try{
+    repRowsReset();repAgg=null;repAggKey=null;
+    if(admin){if(rp.v==='sum'){repAggFetch()}else{subDues('all')}}
+    repRender();
+  }finally{repMo.takeRecords();repWatch()}
+};
 repSync();
  /* ===== مديرون متعددون ===== */
 function admUI(){
