@@ -572,7 +572,7 @@ function startData(){
     else sub('myPollFeedback',query(c('pollFeedback'),where('uid','==',auth.currentUser.uid)));
   }else if(tab==='exp'&&admin){
     expFormOpen=false;
-    if(superadmin){sub('expenses',c('expenses'))}else{subExpenses();expAggLoad()}
+    subExpenses();expAggLoad()
   }else if(tab==='cash'&&superadmin){
     cashLoad();sub('expenses',c('expenses'));
   }else if(tab==='res'&&admin){
@@ -1363,7 +1363,7 @@ function vMe(){
   });
 }
 window.showExpenseReceipt=id=>{
-  const x=S.expenses.find(e=>e.id===id);
+  const x=expRows().find(e=>e.id===id)||(S.expenses||[]).find(e=>e.id===id);
   if(!x||!x.receipt)return alert('لا توجد صورة إيصال لهذا المصروف');
   showReceiptOverlay(x.receipt,'position:fixed;inset:0;background:#000d;display:flex;align-items:center;justify-content:center;z-index:30;padding:20px','max-width:95%;max-height:90%;object-fit:contain');
 };
@@ -1719,7 +1719,7 @@ function expLabel(){
   if(ms.length>1)return ms.length+' شهور ('+ms[0]+' ← '+ms[ms.length-1]+')';
   return expCurMonth();
 }
-function expParts(r){return [where('createdBy','==',auth.currentUser.uid),where('spentAt','>=',r.a+'-01'),where('spentAt','<',expNextMonth(r.b)+'-01')]}
+function expParts(r){const p=[];if(!superadmin)p.push(where('createdBy','==',auth.currentUser.uid));p.push(where('spentAt','>=',r.a+'-01'),where('spentAt','<',expNextMonth(r.b)+'-01'));return p}
 function expRunQuery(r,n,after){
   const p=expParts(r).concat([orderBy('spentAt','desc')]);
   return after?query(collection(db,'expenses'),...p,startAfter(after),limit(n)):query(collection(db,'expenses'),...p,limit(n));
@@ -1754,10 +1754,10 @@ function subExpenses(){
         r.hasMore=s.size>=20;
         if(!r.cursor)r.cursor=s.docs[s.docs.length-1]||null;
         r.docs.forEach(d=>{const m=String(d.spentAt||'').slice(0,7);if(/^\d{4}-\d{2}$/.test(m)&&!(m in expMonthCache))expMonthCache[m]=1});
-        ready.expenses=1;S.expenses=expRows();expHasMore=expRuns.some(x=>x.hasMore);expAggLoad();draw();
+        ready.expenses=1;if(!superadmin)S.expenses=expRows();expHasMore=expRuns.some(x=>x.hasMore);expAggLoad();draw();
       },e=>{
         console.warn('expenses',e&&(e.code||e.message));
-        if(idx===0){expLoadedSig=null;sub('expenses',query(collection(db,'expenses'),where('createdBy','==',auth.currentUser.uid)))}
+        if(idx===0){expLoadedSig=null;if(!superadmin)sub('expenses',query(collection(db,'expenses'),where('createdBy','==',auth.currentUser.uid)))}
       });
     }catch(e){console.warn('expenses q',e&&e.message)}
     if(r.stop)feedUnsubs.push(r.stop);
@@ -1785,8 +1785,9 @@ async function expScanMonths(){
   expScanBusy=true;draw();
   try{
     const base=collection(db,'expenses'),uid=auth.currentUser.uid;
-    const nw=await getDocs(query(base,where('createdBy','==',uid),orderBy('spentAt','desc'),limit(1)));
-    const od=await getDocs(query(base,where('createdBy','==',uid),orderBy('spentAt','asc'),limit(1)));
+    const flt=superadmin?[]:[where('createdBy','==',uid)];
+    const nw=await getDocs(query(base,...flt,orderBy('spentAt','desc'),limit(1)));
+    const od=await getDocs(query(base,...flt,orderBy('spentAt','asc'),limit(1)));
     const ns=nw.docs[0]?String(nw.docs[0].data().spentAt||'').slice(0,7):'';
     const os=od.docs[0]?String(od.docs[0].data().spentAt||'').slice(0,7):'';
     if(!ns||!os){expScanned=true;return}
@@ -1795,7 +1796,7 @@ async function expScanMonths(){
     const cur=expCurMonth();if(months.indexOf(cur)<0)months.push(cur);
     for(const mm of months){
       if(mm in expMonthCache)continue;
-      const s=await getAggregateFromServer(query(base,where('createdBy','==',uid),where('spentAt','>=',mm+'-01'),where('spentAt','<',expNextMonth(mm)+'-01')),{n:count()});
+      const s=await getAggregateFromServer(query(base,...flt,where('spentAt','>=',mm+'-01'),where('spentAt','<',expNextMonth(mm)+'-01')),{n:count()});
       expMonthCache[mm]=+s.data().n||0;
     }
     expScanned=true;expCacheSave();
@@ -1822,13 +1823,13 @@ window.expLoadMore=async()=>{
       r.hasMore=snap.size>=20;
       if(snap.docs.length)r.cursor=snap.docs[snap.docs.length-1];
     }
-    S.expenses=expRows();expHasMore=expRuns.some(x=>x.hasMore);
+    if(!superadmin)S.expenses=expRows();expHasMore=expRuns.some(x=>x.hasMore);
   }catch(e){console.warn('exp more',e&&(e.code||e.message))}
   draw();
 };
 function expPanel(){
   const ms=Object.keys(expMonthCache).filter(m=>expMonthCache[m]>0).concat([...expPickSel]).filter((v,i,a)=>a.indexOf(v)===i).sort().reverse();
-  const rows=ms.map(m=>`<label style="display:flex;align-items:center;gap:8px;padding:6px 0"><input type="checkbox" ${expPickSel.has(m)?'checked':''} onchange="expPickToggle('${m}')"><span>${m}</span><span class="mu">${expMonthCache[m]>1?expMonthCache[m]+' مصروف':''}</span></label>`).join('');
+  const rows=ms.map(m=>`<label style="display:flex;align-items:center;gap:10px;padding:8px 0"><input type="checkbox" style="flex:0 0 auto;width:18px;height:18px;margin:0" ${expPickSel.has(m)?'checked':''} onchange="expPickToggle('${m}')"><span style="white-space:nowrap;font-weight:600">${m}</span><span class="mu" style="white-space:nowrap">${expMonthCache[m]>1?expMonthCache[m]+' مصروف':''}</span></label>`).join('');
   return `<div class="card"><div class="row"><b>اختار شهور</b><button class="s" onclick="expTogglePanel()">إغلاق ✕</button></div>
     ${expScanBusy?'<div class="mu">بيدوّر على الشهور اللي فيها مصروفات…</div>':(rows||'<div class="mu">مفيش شهور فيها مصروفات</div>')}
     <div class="row"><button onclick="expApplyPick()">تطبيق</button><button class="s" onclick="expClearPick()">مسح</button></div></div>`;
@@ -1853,14 +1854,13 @@ function expToolbar(){
   </div>`;
 }
 function vExpenses(){
-  const _rows=superadmin?S.expenses.slice():[...S.expenses,...expMore].filter((x,i,a)=>a.findIndex(y=>y.id===x.id)===i);
-  const allExpenses=_rows.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-  const list=superadmin?filteredExpenses(allExpenses):allExpenses.filter(x=>expenseStatusFilter==='all'||x.status===expenseStatusFilter);
+  const allExpenses=expRows();
+  const list=allExpenses.filter(x=>expenseStatusFilter==='all'||x.status===expenseStatusFilter);
   if(superadmin){
     const pendingRows=list.filter(x=>x.status==='pending');
     $('#v').innerHTML=`
       <div class="card"><h2>إدارة المصروفات</h2><div class="mu">راجع المصروفات وأدر حالتها. المصروف المعتمد فقط يخصم من الصندوق.</div></div>
-      ${expenseFilterBox(allExpenses)}
+      ${expToolbar()}
       <h2>بانتظار المراجعة</h2>
       ${pendingRows.map(x=>`
         <div class="card">
@@ -1896,7 +1896,7 @@ function vExpenses(){
 window.expFormToggle=o=>{expFormOpen=!!o;draw()};
 window.reviewExpense=async(id,status)=>{
   if(!superadmin)return alert('ليس لديك صلاحية مراجعة المصروفات');
-  const x=S.expenses.find(e=>e.id===id);
+  const x=expRows().find(e=>e.id===id)||(S.expenses||[]).find(e=>e.id===id);
   if(!x)return alert('لم يتم العثور على المصروف');
   if(x.status!=='pending')return alert('تمت مراجعة هذا المصروف من قبل');
   const action=status==='approved'?'اعتماد هذا المصروف وخصم قيمته من رصيد الصندوق؟':'رفض هذا المصروف وعدم خصم قيمته من رصيد الصندوق؟';
@@ -1923,7 +1923,7 @@ window.reviewExpense=async(id,status)=>{
 window.resetExpenseToPending=id=>{
   if(!superadmin)return alert('ليس لديك صلاحية إعادة المصروف للمراجعة');
   if(!ready.expenses)return alert('انتظر حتى يكتمل تحميل سجلات المصروفات ثم أعد المحاولة');
-  const x=S.expenses.find(e=>e.id===id);
+  const x=expRows().find(e=>e.id===id)||(S.expenses||[]).find(e=>e.id===id);
   if(!x)return alert('لم يتم العثور على المصروف');
   if(x.status==='pending')return alert('هذا المصروف بالفعل قيد المراجعة');
   const ok=confirm(
@@ -1957,7 +1957,7 @@ window.resetExpenseToPending=id=>{
 };
 window.deleteRejectedExpense=id=>{
   if(!superadmin)return alert('ليس لديك صلاحية حذف المصروفات');
-  const x=S.expenses.find(e=>e.id===id);
+  const x=expRows().find(e=>e.id===id)||(S.expenses||[]).find(e=>e.id===id);
   if(!x)return alert('لم يتم العثور على المصروف');
   if(x.status!=='rejected'){
     return alert('لا يمكن حذف إلا المصروفات المرفوضة');
