@@ -700,7 +700,17 @@ function vDuesA(){
     : (rowsReady
         ? (filtered.map(rowHtml).join('')||emptyHtml)
         : `<div class="card"><div class="mu">قائمة الرسوم (شهر ${esc(M)}) تُحمَّل عند الطلب حتى لا تُقرأ كل مرة.</div><button onclick="duesLoadRows()">عرض الكل</button></div>`);
-  $('#v').innerHTML=`
+    const paySetHTML=superadmin?`
+    <section class="section-card">
+      <div class="section-head"><div><div class="section-kicker">إعدادات السكان</div><b>طريقة السداد</b></div><div class="mu">النص الذي يظهر للسكان عند رفع الإيصال.</div></div>
+      <textarea id="pt" rows="3" placeholder="مثال: حوّل على InstaPay ...">${esc(S.set.text||'')}</textarea>
+      <div class="field-label">رابط الدفع إنستاباي</div>
+      <input id="pi" type="url" dir="ltr" inputmode="url" placeholder="https://ipn.eg/S/..." value="${esc(S.set.instapay||'')}">
+      <div class="mu">لو الحقل فيه رابط، هيظهر للسكان زر «ادفع بإنستاباي» فوق نص طريقة السداد. سيبه فاضي لإخفاء الزر.</div>
+      <button class="s" onclick="savePay()">حفظ طريقة السداد</button>
+    </section>
+` : '';
+$('#v').innerHTML=`
     ${superadmin?`
       <section class="section-card">
         <div class="section-head"><div><div class="section-kicker">إدارة مالية</div><b>إضافة رسوم جديدة</b></div><div class="mu">إنشاء دفعة رسوم مستقلة عن شهر الفلترة والإدارة.</div></div>
@@ -730,14 +740,7 @@ function vDuesA(){
       </div>
     </section>
 
-    <section class="section-card">
-      <div class="section-head"><div><div class="section-kicker">إعدادات السكان</div><b>طريقة السداد</b></div><div class="mu">النص الذي يظهر للسكان عند رفع الإيصال.</div></div>
-      <textarea id="pt" rows="3" placeholder="مثال: حوّل على InstaPay ...">${esc(S.set.text||'')}</textarea>
-      <div class="field-label">رابط الدفع إنستاباي</div>
-      <input id="pi" type="url" dir="ltr" inputmode="url" placeholder="https://ipn.eg/S/..." value="${esc(S.set.instapay||'')}">
-      <div class="mu">لو الحقل فيه رابط، هيظهر للسكان زر «ادفع بإنستاباي» فوق نص طريقة السداد. سيبه فاضي لإخفاء الزر.</div>
-      <button class="s" onclick="savePay()">حفظ طريقة السداد</button>
-    </section>
+    ${paySetHTML}
 
     <section>
       <div class="section-head"><div><div class="section-kicker">${!rowsReady?"ملخص فقط":(allM&&totalFor(filter)!==null?rows.length+" من "+totalFor(filter)+" نتيجة":rows.length+" نتيجة")}</div><b>قائمة الرسوم</b></div><div class="mu">${allM?'كل الشهور':esc(M)} · ${ST[filter]?.[0]||filter}</div></div>
