@@ -239,10 +239,11 @@ async function nFlushLoop(){
   for(;;){
     const q=nq();if(!q.length)break;const it=q[0];
     const idToken=await auth.currentUser.getIdToken();
-    const r=await fetch(NOTIFY_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},redirect:'follow',keepalive:true,body:JSON.stringify({event:it.event,ref:it.ref,idToken})});
+    const ac=new AbortController(),tmo=setTimeout(()=>{try{ac.abort()}catch(e){}},15000);
+    let r;try{r=await fetch(NOTIFY_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},redirect:'follow',keepalive:true,signal:ac.signal,body:JSON.stringify({event:it.event,ref:it.ref,idToken})})}finally{clearTimeout(tmo)}
     const j=await r.json();
     if(j&&j.ok){nqSet(nq().filter(x=>x.id!==it.id));continue}
-    if(['shape','token','role','doc','auth'].includes(j&&j.err)||++it.tries>=12){nqSet(nq().filter(x=>x.id!==it.id));continue}
+    if(['shape','token','role','doc','auth'].includes(j&&j.err)||++it.tries>=36){nqSet(nq().filter(x=>x.id!==it.id));continue}
     nqSet(nq().map(x=>x.id===it.id?it:x));break;
   }
 }
