@@ -235,17 +235,25 @@ function pushNotify(event,ref){
     nqSet(q.slice(-50));nFlush();
   }catch(e){}
 }
+async function nFlushLoop(){
+  for(;;){
+    const q=nq();if(!q.length)break;const it=q[0];
+    const idToken=await auth.currentUser.getIdToken();
+    const r=await fetch(NOTIFY_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},redirect:'follow',body:JSON.stringify({event:it.event,ref:it.ref,idToken})});
+    const j=await r.json();
+    if(j&&j.ok){nqSet(nq().filter(x=>x.id!==it.id));continue}
+    if(['shape','token','role','doc','auth'].includes(j&&j.err)||++it.tries>=3){nqSet(nq().filter(x=>x.id!==it.id));continue}
+    nqSet(nq().map(x=>x.id===it.id?it:x));break;
+  }
+}
+// قفل بين التابات: يمنع نسختين من التطبيق من تفريغ نفس الطابور فيبعتوا نفس الإشعار مرتين
 async function nFlush(){
   if(nBusy||!navigator.onLine||!auth.currentUser||!NOTIFY_URL)return;nBusy=true;
   try{
-    for(;;){
-      const q=nq();if(!q.length)break;const it=q[0];
-      const idToken=await auth.currentUser.getIdToken();
-      const r=await fetch(NOTIFY_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},redirect:'follow',body:JSON.stringify({event:it.event,ref:it.ref,idToken})});
-      const j=await r.json();
-      if(j&&j.ok){nqSet(nq().filter(x=>x.id!==it.id));continue}
-      if(['shape','token','role','doc','auth'].includes(j&&j.err)||++it.tries>=3){nqSet(nq().filter(x=>x.id!==it.id));continue}
-      nqSet(nq().map(x=>x.id===it.id?it:x));break;
+    if(navigator.locks&&navigator.locks.request){
+      await navigator.locks.request('t26notifyq',{ifAvailable:true},async l=>{if(l)await nFlushLoop()});
+    }else{
+      await nFlushLoop();
     }
   }catch(e){}finally{nBusy=false}
 }
