@@ -1866,7 +1866,7 @@ function expToolbar(){
   const cnt=t?(apN!=null?(apN+' معتمد · '+pend.n+' مستني'+(rejN?' · '+rejN+' مرفوض':'')):t.n+' مصروف'):'…';
   const on=' style="background:#c9a44f;color:#111"';
   return `<div class="card"><div class="row"><b>مصروفات ${esc(expLabel())}</b><span class="mu">${cnt}</span></div>
-    <div>الإجمالي المعتمد: <b>${apT!=null?money(apT)+' جنيه':'…'}</b>${pend.sum>0?` <span class="wn">+ ${money(pend.sum)} مستني</span>`:''}</div>
+    <div>${apT!=null?`الإجمالي المعتمد: <b>${money(apT)} جنيه</b>${pend.sum>0?` <span class="wn">+ ${money(pend.sum)} مستني</span>`:''}`:(t?`الإجمالي: <b>${money(t.total)} جنيه</b>`:'الإجمالي: <b>…</b>')}</div>
     <div class="mu">بيتحمّل آخر 20 مصروف للفترة المختارة. وسّع بـ«حمّل المزيد» أو ضيّق الفترة.</div>
     <div class="row" style="flex-wrap:wrap;gap:6px">
       <button class="s"${expMode==='month'?on:''} onclick="expSetMode('month')">الشهر الحالي</button>
