@@ -550,6 +550,7 @@ function startData(){
     watchDoc('set',doc(db,'settings','pay'));
     if(!admin)watchDoc('cashSummary',doc(db,'settings','cashSummary'));
     if(admin){
+      watchDoc('duesMonths',doc(db,'settings','duesMonths'));
       duesAggLoad();
       sub('duesPending',query(c('dues'),where('status','==','pending')),x=>{if(x.type!=='removed')notify('🧾 إيصال جديد',ulabel(x.doc.data().unit))});
       subResidents();
@@ -741,6 +742,7 @@ function vDuesA(){
 window.M=M;Object.defineProperty(window,'M',{get:()=>M,set:v=>{M=v}});window.draw=draw;
 function duesMonthList(){
   const set=new Set([month0(),M,duesAddMonth]);
+  try{((S.duesMonths&&S.duesMonths.months)||[]).forEach(m=>{if(m)set.add(m)})}catch(e){}
   (S.dues||[]).forEach(x=>{if(x&&x.month)set.add(x.month)});
   (S.duesPending||[]).forEach(x=>{if(x&&x.month)set.add(x.month)});
   if(S.duesAgg&&S.duesAgg.scope&&S.duesAgg.scope!=='all')set.add(S.duesAgg.scope);
@@ -754,7 +756,19 @@ window.duesSetMonth=v=>{
 };
 window.clearDuesFilters=()=>{M=month0();duesAll=false;window.duesFilter='pending';window.duesUnitFilter='all';duesPageReset();duesAggErr='';S.duesAgg=null;if(S.duesRowsScope&&S.duesRowsScope!=='all')S.duesRowsScope=null;draw()};
 window.duesStatFilter=s=>{const cur=window.duesFilter||'pending';const next=(cur===s?'pending':s);if(next===cur)return;window.duesFilter=next;if(duesAll){duesPageReset();draw();duesPageFetch(next);return}draw()};
-window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value}));
+window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value},{merge:true}));
+/* قائمة الشهور في مستند مستقل: قراءة واحدة عند فتح تبويب الرسوم، وبدون أي اعتماد على الصفوف المحمّلة */
+function duesMonthsWrite(v){try{return setDoc(doc(db,'settings','duesMonths'),{months:v,updatedAt:Date.now()},{merge:true})}catch(e){return null}}
+window.duesSeedMonths=async()=>{
+  if(!superadmin)return alert('ليس لديك صلاحية');
+  try{
+    const snap=await getDocs(collection(db,'dues'));
+    const set=new Set();snap.docs.forEach(d=>{const m=d.data().month;if(m)set.add(m)});
+    const arr=[...set].sort();
+    await duesMonthsWrite(arr);
+    alert('تم تحديث قائمة الشهور: '+arr.join('، '));
+  }catch(e){alert('تعذر تحديث قائمة الشهور ('+((e&&(e.code||e.message))||'error')+')')}
+};
 // سجل مراجعات المدير: من فعل ماذا ومتى (يُكتب مع نفس العملية، ولا يُعدَّل ولا يُحذف من التطبيق)
 const stripEmoji=s=>String(s||'').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{1F1E6}-\u{1F1FF}]/gu,' ').replace(/\s+/g,' ').trim();
 const actorInfo=()=>({actorUid:auth.currentUser.uid,actorName:stripEmoji((me&&(me.name||me.username))||'').slice(0,100),actorEmail:String(auth.currentUser.email||'')});
@@ -1909,6 +1923,8 @@ window.genDues=()=>{
 
     await b.commit();
 
+    try{await duesMonthsWrite(arrayUnion(addMonth))}catch(e){console.warn('months add',e&&e.code)}
+
     window._ds='';
 
     alert(
@@ -2011,6 +2027,11 @@ window.deleteDuesBatch=async()=>{
     });
 
     await b.commit();
+
+    try{
+      const left=(await duesOfMonth(batch.month)).filter(x=>!batch.rows.some(r=>r.id===x.id));
+      if(!left.length)await duesMonthsWrite(arrayRemove(batch.month));
+    }catch(e){console.warn('months remove',e&&e.code)}
 
     alert(
       'تم حذف دفعة الرسوم بنجاح'
