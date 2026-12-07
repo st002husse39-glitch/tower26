@@ -76,6 +76,8 @@ table.rt td[data-label]::before,table.pjt td[data-label]::before{content:attr(da
 .paytick .tick{position:relative;overflow:hidden;margin-top:8px;border-radius:10px;border:1px solid var(--bd);background:linear-gradient(180deg,#f0d59a12,#f0d59a06);padding:8px 0;-webkit-mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent);mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent)}
 .paytick .tick-run{display:inline-flex;white-space:nowrap;animation-name:t26tick;animation-timing-function:linear;animation-iteration-count:infinite;will-change:transform}
 .paytick .tick-item{font-size:14px;font-weight:800;color:var(--pr);padding-inline-end:56px}
+.paybtn{display:block;text-align:center;text-decoration:none;font-weight:800;font-size:15px;padding:14px 16px;margin:0 0 10px;border-radius:12px;background:linear-gradient(135deg,#d8b96a,#b8912f);color:#231a06;border:1px solid #b8912f}
+.paybtn:active{transform:translateY(1px)}
 @keyframes t26tick{from{transform:translateX(0)}to{transform:translateX(50%)}}
 @media (prefers-reduced-motion:reduce){
   .paytick .tick-run{animation:none;white-space:normal;display:block;padding:0 12px}
@@ -643,9 +645,11 @@ function vAnn(){
 }
 window.addAnn=()=>{const t=$('#t').value.trim();if(t)wr(async()=>{const id=uidg();await setDoc(doc(db,'announcements',id),{title:t,body:$('#b').value,date:today(),ts:Date.now()});pushNotify('announce_new',id)})};
 
+const payLinkURL=()=>{const u=String((S.set&&S.set.instapay)||'').trim();return /^https?:\/\//i.test(u)?u:''};
+const payBtnHTML=()=>{const u=payLinkURL();return u?`<a class="paybtn" href="${esc(u)}" target="_blank" rel="noopener noreferrer">ادفع بإنستاباي</a>`:''};
 function vDues(){
   const d=[...S.dues].sort((a,b)=>b.month.localeCompare(a.month)),owe=d.filter(x=>x.status==='unpaid').reduce((s,x)=>s+(+x.amount||0),0);
-  $('#v').innerHTML=`<div class="card"><div class="mu">المتبقي عليك</div><h1 class="${owe?'bad':'ok'}">${owe} جنيه</h1></div>${S.set.text?`<div class="card paytick"><b>طريقة السداد</b><div class="tick" aria-label="${esc(S.set.text)}"><div class="tick-run" style="animation-duration:${Math.max(14,Math.min(38,Math.round(String(S.set.text).length/5)))}s"><span class="tick-item">${esc(S.set.text)}</span><span class="tick-item" aria-hidden="true">${esc(S.set.text)}</span></div></div></div>`:''}`+(d.map(x=>`<div class="card"><div class="row"><span>${esc(x.month)} · ${esc(x.amount)} جنيه</span><b class="${x._pw?'bad':ST[x.status][1]}">${x._pw?'⏳ لم يُرسل بعد':ST[x.status][0]}</b></div>${x.status==='unpaid'?`<button onclick="pick('${x.id}')">📷 رفع إيصال التحويل</button>`:''}</div>`).join('')||'<div class="mu">لا توجد رسوم</div>')+'<input id="f" type="file" accept="image/*" hidden>';
+  $('#v').innerHTML=`<div class="card"><div class="mu">المتبقي عليك</div><h1 class="${owe?'bad':'ok'}">${owe} جنيه</h1></div>${payBtnHTML()}${S.set.text?`<div class="card paytick"><b>طريقة السداد</b><div class="tick" aria-label="${esc(S.set.text)}"><div class="tick-run" style="animation-duration:${Math.max(14,Math.min(38,Math.round(String(S.set.text).length/5)))}s"><span class="tick-item">${esc(S.set.text)}</span><span class="tick-item" aria-hidden="true">${esc(S.set.text)}</span></div></div></div>`:''}`+(d.map(x=>`<div class="card"><div class="row"><span>${esc(x.month)} · ${esc(x.amount)} جنيه</span><b class="${x._pw?'bad':ST[x.status][1]}">${x._pw?'⏳ لم يُرسل بعد':ST[x.status][0]}</b></div>${x.status==='unpaid'?`<button onclick="pick('${x.id}')">📷 رفع إيصال التحويل</button>`:''}</div>`).join('')||'<div class="mu">لا توجد رسوم</div>')+'<input id="f" type="file" accept="image/*" hidden>';
 }
 let pid=null;
 window.pick=id=>{pid=id;const f=$('#f');f.value='';f.onchange=()=>f.files[0]&&upload(f.files[0]);f.click()};
@@ -729,6 +733,9 @@ function vDuesA(){
     <section class="section-card">
       <div class="section-head"><div><div class="section-kicker">إعدادات السكان</div><b>طريقة السداد</b></div><div class="mu">النص الذي يظهر للسكان عند رفع الإيصال.</div></div>
       <textarea id="pt" rows="3" placeholder="مثال: حوّل على InstaPay ...">${esc(S.set.text||'')}</textarea>
+      <div class="field-label">رابط الدفع إنستاباي</div>
+      <input id="pi" type="url" dir="ltr" inputmode="url" placeholder="https://ipn.eg/S/..." value="${esc(S.set.instapay||'')}">
+      <div class="mu">لو الحقل فيه رابط، هيظهر للسكان زر «ادفع بإنستاباي» فوق نص طريقة السداد. سيبه فاضي لإخفاء الزر.</div>
       <button class="s" onclick="savePay()">حفظ طريقة السداد</button>
     </section>
 
@@ -756,7 +763,7 @@ window.duesSetMonth=v=>{
 };
 window.clearDuesFilters=()=>{M=month0();duesAll=false;window.duesFilter='pending';window.duesUnitFilter='all';duesPageReset();duesAggErr='';S.duesAgg=null;if(S.duesRowsScope&&S.duesRowsScope!=='all')S.duesRowsScope=null;draw()};
 window.duesStatFilter=s=>{const cur=window.duesFilter||'pending';const next=(cur===s?'pending':s);if(next===cur)return;window.duesFilter=next;if(duesAll){duesPageReset();draw();duesPageFetch(next);return}draw()};
-window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value},{merge:true}));
+window.savePay=()=>wr(()=>setDoc(doc(db,'settings','pay'),{text:$('#pt').value,instapay:($('#pi')?$('#pi').value.trim():'')},{merge:true}));
 /* قائمة الشهور في مستند مستقل: قراءة واحدة عند فتح تبويب الرسوم، وبدون أي اعتماد على الصفوف المحمّلة */
 function duesMonthsWrite(v){try{return setDoc(doc(db,'settings','duesMonths'),{months:v,updatedAt:Date.now()},{merge:true})}catch(e){return null}}
 window.duesSeedMonths=async()=>{
