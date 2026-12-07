@@ -571,8 +571,7 @@ function startData(){
     if(superadmin)sub('pollFeedback',c('pollFeedback'));
     else sub('myPollFeedback',query(c('pollFeedback'),where('uid','==',auth.currentUser.uid)));
   }else if(tab==='exp'&&admin){
-    expFormOpen=false;
-    subExpenses();expAggLoad()
+    subExpenses();expAggLoad();if(superadmin)expLoadPending()
   }else if(tab==='cash'&&superadmin){
     cashLoad();sub('expenses',c('expenses'));
   }else if(tab==='res'&&admin){
@@ -638,6 +637,7 @@ window.go=t=>{
     return draw();
   }
 
+  if(t!=='exp')expFormOpen=false;
   tab=t;closeOtherTabFeeds(t);
 
   if(t==='ann'){
@@ -1363,7 +1363,7 @@ function vMe(){
   });
 }
 window.showExpenseReceipt=id=>{
-  const x=expRows().find(e=>e.id===id)||(S.expenses||[]).find(e=>e.id===id);
+  const x=expRows().find(e=>e.id===id)||expPending.find(e=>e.id===id)||(S.expenses||[]).find(e=>e.id===id);
   if(!x||!x.receipt)return alert('لا توجد صورة إيصال لهذا المصروف');
   showReceiptOverlay(x.receipt,'position:fixed;inset:0;background:#000d;display:flex;align-items:center;justify-content:center;z-index:30;padding:20px','max-width:95%;max-height:90%;object-fit:contain');
 };
@@ -1689,6 +1689,7 @@ function vCash(){
 let expFormOpen=false;
 let expMode='month',expMonths=new Set(),expMore=[],expHasMore=false,expAgg=null,expAggBusy=false,expRuns=[],expLoadedSig=null;
 let expPanelOpen=false,expPickSel=new Set(),expMonthCache={},expScanBusy=false,expScanned=false;
+let expPending=[],expPendingBusy=false,expPendingStop=null;
 function expPad(n){return String(n).padStart(2,'0')}
 function expCurMonth(){const n=new Date();return n.getFullYear()+'-'+expPad(n.getMonth()+1)}
 function expNextMonth(m){const y=+String(m).slice(0,4),mm=+String(m).slice(5,7);return mm===12?(y+1)+'-01':y+'-'+expPad(mm+1)}
@@ -1803,6 +1804,19 @@ async function expScanMonths(){
   }catch(e){console.warn('exp scan',e&&(e.code||e.message))}
   finally{expScanBusy=false;draw()}
 }
+function expLoadPending(){
+  if(!superadmin)return;
+  if(expPendingStop)return;
+  expPendingBusy=true;
+  try{
+    const stop=onSnapshot(query(collection(db,'expenses'),where('status','==','pending'),limit(50)),s=>{
+      expPending=s.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>String(y.spentAt||'').localeCompare(String(x.spentAt||'')));
+      expPendingBusy=false;draw();
+    },e=>{console.warn('exp pending',e&&(e.code||e.message));expPendingBusy=false;expPendingStop=null;draw()});
+    expPendingStop=stop;
+  }catch(e){console.warn('exp pending',e&&(e.code||e.message));expPendingBusy=false;expPendingStop=null}
+  draw();
+}
 window.expSetMode=m=>{
   expMode=m;expMonths=new Set();expPanelOpen=false;expMore=[];expAgg=null;expReset();
 };
@@ -1857,11 +1871,15 @@ function vExpenses(){
   const allExpenses=expRows();
   const list=allExpenses.filter(x=>expenseStatusFilter==='all'||x.status===expenseStatusFilter);
   if(superadmin){
-    const pendingRows=list.filter(x=>x.status==='pending');
+    const pendingRows=expPending.slice();
+    const _periodIds=new Set(allExpenses.map(x=>x.id));
+    const pendingOut=pendingRows.filter(x=>!_periodIds.has(x.id)).length;
     $('#v').innerHTML=`
       <div class="card"><h2>إدارة المصروفات</h2><div class="mu">راجع المصروفات وأدر حالتها. المصروف المعتمد فقط يخصم من الصندوق.</div></div>
       ${expToolbar()}
       <h2>بانتظار المراجعة</h2>
+      ${pendingOut?`<div class="mu">فيه ${pendingOut} مصروف مستني موافقة برّه الفترة المختارة. الطابور ده بيعرض كل المستني مهما كانت الفترة.</div>`:''}
+      ${expPendingBusy&&!pendingRows.length?'<div class="mu">بجيب المصروفات المستنية…</div>':''}
       ${pendingRows.map(x=>`
         <div class="card">
           <div class="row"><b>${esc(x.title||'مصروف')}</b><b class="wn">${money(x.amount)} جنيه</b></div>
@@ -1884,11 +1902,12 @@ function vExpenses(){
     return;
   }
   $('#v').innerHTML=`
-    ${expToolbar()}
     ${expFormOpen?`<div class="card"><div class="row"><h2>إدخال مصروف</h2><button class="s" onclick="expFormToggle(false)">إغلاق ✕</button></div>
       <input id="exTitle" placeholder="نوع المصروف، مثل: فاتورة كهرباء أو صيانة"><input id="exAmount" type="number" min="0.01" step="0.01" placeholder="قيمة المصروف بالجنيه"><textarea id="exDescription" rows="3" placeholder="تفاصيل المصروف أو سبب الدفع"></textarea>
       <div class="mu">تاريخ المصروف</div><input id="exSpentAt" type="date" value="${new Date().toISOString().slice(0,10)}"><div class="mu">صورة الإيصال (اختياري)</div><input id="exReceipt" type="file" accept="image/*"><button onclick="addExpense()">حفظ المصروف للمراجعة</button><button class="s" onclick="expFormToggle(false)">إلغاء</button>
-    </div>`:`<div class="card"><button onclick="expFormToggle(true)">+ إضافة مصروف</button><div class="mu">اضغط لإدخال مصروف جديد</div></div>`}<h2>المصروفات التي أدخلتها</h2>
+    </div>`:`<div class="card"><button onclick="expFormToggle(true)">+ إضافة مصروف</button><div class="mu">اضغط لإدخال مصروف جديد</div></div>`}
+    ${expToolbar()}
+    <h2>المصروفات التي أدخلتها</h2>
     ${list.map(x=>`<div class="card"><div class="row"><b>${esc(x.title||'مصروف')}</b><span class="${x.status==='pending'?'wn':x.status==='approved'?'ok':'bad'}">${x.status==='pending'?'بانتظار المراجعة':x.status==='approved'?'معتمد':'مرفوض'}</span></div><div>القيمة: <b>${esc(x.amount||0)} جنيه</b></div><div>التاريخ: ${esc(x.spentAt||'—')}</div><div class="mu">${esc(x.description||'لا توجد تفاصيل')}</div>${x.receipt?`<button class="s" onclick="showExpenseReceipt('${x.id}')">عرض إيصال المصروف</button>`:''}${x.reviewNote?`<div class="mu">ملاحظة المراجعة: ${esc(x.reviewNote)}</div>`:''}</div>`).join('')||'<div class="mu">لم تدخل أي مصروفات بعد</div>'}
   `;
 }
@@ -1896,7 +1915,7 @@ function vExpenses(){
 window.expFormToggle=o=>{expFormOpen=!!o;draw()};
 window.reviewExpense=async(id,status)=>{
   if(!superadmin)return alert('ليس لديك صلاحية مراجعة المصروفات');
-  const x=expRows().find(e=>e.id===id)||(S.expenses||[]).find(e=>e.id===id);
+  const x=expRows().find(e=>e.id===id)||expPending.find(e=>e.id===id)||(S.expenses||[]).find(e=>e.id===id);
   if(!x)return alert('لم يتم العثور على المصروف');
   if(x.status!=='pending')return alert('تمت مراجعة هذا المصروف من قبل');
   const action=status==='approved'?'اعتماد هذا المصروف وخصم قيمته من رصيد الصندوق؟':'رفض هذا المصروف وعدم خصم قيمته من رصيد الصندوق؟';
@@ -1917,13 +1936,13 @@ window.reviewExpense=async(id,status)=>{
     await b.commit();
     if(status==='approved')syncPush('expense_approved',id);pushNotify('expense_review',id);
     alert(status==='approved'?'تم اعتماد المصروف، وسيُخصم من رصيد الصندوق.':'تم رفض المصروف، ولن يُخصم من رصيد الصندوق.');
-    draw();
+    draw();expLoadPending();
   });
 };
 window.resetExpenseToPending=id=>{
   if(!superadmin)return alert('ليس لديك صلاحية إعادة المصروف للمراجعة');
   if(!ready.expenses)return alert('انتظر حتى يكتمل تحميل سجلات المصروفات ثم أعد المحاولة');
-  const x=expRows().find(e=>e.id===id)||(S.expenses||[]).find(e=>e.id===id);
+  const x=expRows().find(e=>e.id===id)||expPending.find(e=>e.id===id)||(S.expenses||[]).find(e=>e.id===id);
   if(!x)return alert('لم يتم العثور على المصروف');
   if(x.status==='pending')return alert('هذا المصروف بالفعل قيد المراجعة');
   const ok=confirm(
@@ -1933,9 +1952,6 @@ window.resetExpenseToPending=id=>{
     '\n\nهل تريد المتابعة؟'
   );
   if(!ok)return;
-  const approvedExpensesAfter=S.expenses
-    .filter(e=>e.id!==id&&e.status==='approved')
-    .reduce((sum,e)=>sum+(+e.amount||0),0);
   wr(async()=>{
     const b=writeBatch(db);
     b.update(doc(db,'expenses',id),{
@@ -1947,17 +1963,17 @@ window.resetExpenseToPending=id=>{
     });
     b.set(doc(collection(db,'auditLog')),auditEntry('expense_reset','expense',id,(x.title||'مصروف')+' · '+(x.amount||0)+' جنيه · كان: '+(x.status==='approved'?'معتمد':'مرفوض')));
     if(x.status==='approved')b.set(doc(db,'settings','cashSummary'),{
-      approvedExpenses:approvedExpensesAfter,unitCount:UNITS.length,updatedAt:Date.now()
+      approvedExpenses:increment(-(+x.amount||0)),unitCount:UNITS.length,updatedAt:Date.now()
     },{merge:true});
     await b.commit();
     if(x.status==='approved')syncPush('expense_reversed',id);
     alert('تم إرجاع المصروف إلى قيد المراجعة، وتمت إزالته من المصروفات المعتمدة.');
-    draw();
+    draw();expLoadPending();
   });
 };
 window.deleteRejectedExpense=id=>{
   if(!superadmin)return alert('ليس لديك صلاحية حذف المصروفات');
-  const x=expRows().find(e=>e.id===id)||(S.expenses||[]).find(e=>e.id===id);
+  const x=expRows().find(e=>e.id===id)||expPending.find(e=>e.id===id)||(S.expenses||[]).find(e=>e.id===id);
   if(!x)return alert('لم يتم العثور على المصروف');
   if(x.status!=='rejected'){
     return alert('لا يمكن حذف إلا المصروفات المرفوضة');
