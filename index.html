@@ -1689,7 +1689,7 @@ function vCash(){
 let expFormOpen=false;
 let expMode='month',expMonths=new Set(),expMore=[],expHasMore=false,expAgg=null,expAggBusy=false,expRuns=[],expLoadedSig=null;
 let expPanelOpen=false,expPickSel=new Set(),expMonthCache={},expScanBusy=false,expScanned=false;
-let expPending=[],expPendingBusy=false;
+let expPending=[],expPendingBusy=false,expPendingStop=null;
 function expPad(n){return String(n).padStart(2,'0')}
 function expCurMonth(){const n=new Date();return n.getFullYear()+'-'+expPad(n.getMonth()+1)}
 function expNextMonth(m){const y=+String(m).slice(0,4),mm=+String(m).slice(5,7);return mm===12?(y+1)+'-01':y+'-'+expPad(mm+1)}
@@ -1804,15 +1804,16 @@ async function expScanMonths(){
   }catch(e){console.warn('exp scan',e&&(e.code||e.message))}
   finally{expScanBusy=false;draw()}
 }
-async function expLoadPending(){
+function expLoadPending(){
   if(!superadmin)return;
-  if(expPendingBusy)return;
+  if(expPendingStop)return;
   expPendingBusy=true;draw();
   try{
-    const s=await getDocs(query(collection(db,'expenses'),where('status','==','pending'),limit(50)));
-    expPending=s.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>String(y.spentAt||'').localeCompare(String(x.spentAt||'')));
-  }catch(e){console.warn('exp pending',e&&(e.code||e.message))}
-  finally{expPendingBusy=false;draw()}
+    expPendingStop=onSnapshot(query(collection(db,'expenses'),where('status','==','pending'),limit(50)),s=>{
+      expPending=s.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>String(y.spentAt||'').localeCompare(String(x.spentAt||'')));
+      expPendingBusy=false;draw();
+    },e=>{console.warn('exp pending',e&&(e.code||e.message));expPendingBusy=false;expPendingStop=null;draw()});
+  }catch(e){console.warn('exp pending',e&&(e.code||e.message));expPendingBusy=false;expPendingStop=null;draw()}
 }
 window.expSetMode=m=>{
   expMode=m;expMonths=new Set();expPanelOpen=false;expMore=[];expAgg=null;expReset();
