@@ -581,11 +581,12 @@ function startData(){
   if(restoring)return;
   const c=n=>collection(db,n);
   if(auth.currentUser)sub('notifs',query(collection(db,'users',auth.currentUser.uid,'notifs'),orderBy('ts','desc'),limit(5)));
+  // ملخص الصندوق مطلوب في الشاشة الرئيسية لكل السكان، فبيتسمّع عليه دايمًا مش بس في تبويب الرسوم
+  if(auth.currentUser)watchDoc('cashSummary',doc(db,'settings','cashSummary'));
   if(tab==='ann'){
     sub('ann',c('announcements'),x=>{if(x.type==='added'&&!admin)notify('📢 '+x.doc.data().title,x.doc.data().body)});
   }else if(tab==='dues'){
     watchDoc('set',doc(db,'settings','pay'));
-    watchDoc('cashSummary',doc(db,'settings','cashSummary'));
     if(admin){
       watchDoc('duesMonths',doc(db,'settings','duesMonths'));
       duesAggLoad();
