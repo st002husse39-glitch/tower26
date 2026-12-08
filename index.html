@@ -194,6 +194,17 @@ const wr=async f=>{
   if(!navigator.onLine){alert('لا يوجد إنترنت الآن، لم يتم تنفيذ العملية. حاول مرة أخرى بعد عودة الاتصال.');return}
   try{await f();refreshAfterWrite()}catch(e){err(e)}
 };
+// نفس wr لكن بيرجّع true/false بدل ما يبلع الخطأ — عشان مايتعرضش تأكيد ولا تحديث صندوق على عملية فشلت
+const wrOk=async f=>{
+  if(!navigator.onLine){alert('لا يوجد إنترنت الآن، لم يتم تنفيذ العملية. حاول مرة أخرى بعد عودة الاتصال.');return false}
+  try{await f();refreshAfterWrite();return true}catch(e){err(e);return false}
+};
+// يتأكد إن الكتابة وصلت السيرفر فعلًا (الأوفلاين بيرجّع false). مش بيقرأ أي مستند.
+async function serverAckWrites(){
+  if(!navigator.onLine)return false;
+  try{await Promise.race([waitForPendingWrites(db),new Promise((_,rj)=>setTimeout(()=>rj(new Error('ack-timeout')),15000))]);return true}
+  catch(e){return false}
+}
 // ===== مزامنة سجل الإكسل (بعد نجاح الكتابة في Firestore فقط؛ لا تؤثر على أي عملية إن فشلت) =====
 const SYNC_URL='https://script.google.com/macros/s/AKfycbz-gk9x0cAptCxnVTwLEd9SIiNt_LBjhwgzdR5yIgrBuEyhdrMJnzxvBB-W020nmlGxyQ/exec';
 const syncQ=()=>{try{return JSON.parse(localStorage.getItem('sheetQ')||'[]')}catch(e){return[]}};
@@ -934,7 +945,7 @@ function auditSection(){
 }
 // طريقة التأكيد للتقارير: فارغة للرسوم القديمة أو غير المدفوعة
 const confirmLabel=x=>x.status==='paid'&&x.confirmMethod?(x.confirmMethod==='cash'?'نقدي':'إيصال'):'';
-window.setD=(id,s)=>wr(()=>{
+window.setD=(id,s)=>wrOk(async()=>{
   if(s!=='paid')return updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:''}).then(()=>{duesPatchLocal(id,s);pushNotify('due_review',id);arrTouch()});
   const d0=S.dues.find(x=>x.id===id)||{},now=Date.now();
   // سجل التأكيد: من أكّد، ومتى، وبأي طريقة (نقدًا أو بعد مراجعة إيصال)
@@ -991,7 +1002,7 @@ window.confirmRejectReceipt=id=>{
     return;
   }
 
-  wr(async()=>{
+  wrOk(async()=>{
     await updateDoc(
       doc(db,'dues',id),
       {
@@ -1000,6 +1011,7 @@ window.confirmRejectReceipt=id=>{
         note:''
       }
     );
+    if(!await serverAckWrites()){alert('لم يتأكد حفظ رفض الإيصال على السيرفر، فلم يُعتبر الرفض تامًا. راجع الحالة بعد عودة الإنترنت.');return}
     arrTouch();
     pushNotify('due_rejected',id);
 
@@ -1757,17 +1769,28 @@ window.fundRefresh=async silent=>{
     const i=await getAggregateFromServer(query(collection(db,'dues'),where('status','==','paid')),{total:sum('amount')});
     // أمين الصندوق مش مسموح له يقرا كل المصروفات (قاعدة expenses)، فبياخد المعتمد من الملخص المحفوظ.
     // السوبر أدمن بيحسبها من المصروفات المعتمدة مباشرة.
-    const exp=superadmin
-      ?(+((await getAggregateFromServer(query(collection(db,'expenses'),where('status','==','approved')),{total:sum('amount')})).data().total)||0)
-      :(await (async()=>{
-          // أمين الصندوق: بيحسب المعتمد من المصروفات اللي هو أنشأها (كل المصروفات بيدخلها هو)،
-          // ولو الاستعلام اترفض لأي سبب بيرجع للملخص المحفوظ.
-          try{
-            const sn=await getDocs(query(collection(db,'expenses'),where('createdBy','==',auth.currentUser.uid),where('status','==','approved')));
-            let t=0;sn.forEach(d=>{t+=(+d.data().amount||0)});return t;
-          }
-          catch(e){try{const _d=await getDoc(doc(db,'settings','cashSummary'));return +((_d.data()||{}).approvedExpenses)||0}catch(e2){return +((S.cashSummary||{}).approvedExpenses)||0}}
-        })());
+    // إجمالي المصروفات المعتمدة: null معناها «مش معروف» — وساعتها منكتبش أرقام جديدة خالص
+    // عشان ماينشرش مصروفات = 0 ورصيد غلط للسكان لو القراءة فشلت.
+    const readSavedExpenses=async()=>{
+      try{const _d=await getDoc(doc(db,'settings','cashSummary'));const v=_d.exists()?(_d.data()||{}).approvedExpenses:undefined;return (typeof v==='number'&&isFinite(v))?v:null}
+      catch(e2){return null}
+    };
+    let exp=null;
+    if(superadmin){
+      try{exp=+((await getAggregateFromServer(query(collection(db,'expenses'),where('status','==','approved')),{total:sum('amount')})).data().total)||0}
+      catch(e){exp=null}
+      if(exp===null)exp=await readSavedExpenses();
+    }else{
+      // أمين الصندوق: بيحسب المعتمد من المصروفات اللي هو أنشأها، ولو الاستعلام اترفض بيرجع للملخص المحفوظ.
+      try{
+        const sn=await getDocs(query(collection(db,'expenses'),where('createdBy','==',auth.currentUser.uid),where('status','==','approved')));
+        let t=0;sn.forEach(d=>{t+=(+d.data().amount||0)});exp=t;
+      }catch(e){exp=await readSavedExpenses();}
+    }
+    if(exp===null){
+      if(!silent)alert('تعذر قراءة إجمالي المصروفات، فلم يتم تحديث أرقام الصندوق. الأرقام الظاهرة للسكان زي ما هي.');
+      return;
+    }
     const inc=+i.data().total||0;
     await setDoc(doc(db,'settings','cashSummary'),{paidDues:inc,approvedExpenses:exp,balance:inc-exp,unitCount:UNITS.length,updatedAt:Date.now()},{merge:true});
     if(!silent)alert('تم تحديث أرقام الصندوق الظاهرة لكل السكان.');
@@ -2608,8 +2631,14 @@ new MutationObserver(injectContact).observe(document.getElementById('app'),{chil
 const _setD=window.setD;
 window.setD=(id,s)=>{
   const _p=_setD(id,s);
-  try{Promise.resolve(_p).then(()=>fundSync(),()=>{});}catch(e){}
-  if(s!=='paid')return;
+  return Promise.resolve(_p).then(async ok=>{
+  if(!ok)return false;
+  if(!await serverAckWrites()){
+    alert('لم يتأكد حفظ تأكيد الدفع على السيرفر، فلم يتم اعتباره ولم يتم تحديث أرقام الصندوق. راجع الحالة بعد عودة الإنترنت.');
+    return false;
+  }
+  fundSync();
+  if(s!=='paid')return true;
   const d=S.dues.find(x=>x.id===id);if(!d)return;
   const us=S.users.filter(x=>x.role!=='admin'&&x.unit===d.unit);
   const u=us.find(x=>waNum(x.contactPhone))||us[0];
@@ -2618,6 +2647,8 @@ window.setD=(id,s)=>{
   if(!confirm('تم تأكيد الدفع. هل تريد فتح واتساب لإرسال رسالة التأكيد؟'))return;
   const msg='السيد/ '+((u&&u.name)||'الساكن')+' — '+ulabel(d.unit)+(d.receipt?'\nتم استلام ومراجعة إيصال التحويل الخاص برسوم شهر '+d.month+' بمبلغ '+d.amount+' جنيه، وتم تأكيد السداد ✅':'\nتم استلام المبلغ نقدًا الخاص برسوم شهر '+d.month+' بمبلغ '+d.amount+' جنيه، وتم تأكيد السداد ✅')+'\nشكرًا لكم.\nإدارة برج 26 — أبراج الصفوة';
   window.open('https://wa.me/'+ph+'?text='+encodeURIComponent(msg),'_blank');
+  return true;
+  });
 };
  /* ===== تبويب التقارير + التصدير ===== */
 let rp={v:'sum',m:month0(),u:UNITS[0].id,y:String(new Date().getFullYear())};
