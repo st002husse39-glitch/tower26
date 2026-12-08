@@ -571,7 +571,7 @@ async function cashLoad(force){
   cashLoading=true;
   try{
     const a=await cashAggFetch();
-    const snap=await getDocs(query(collection(db,'dues'),where('status','==','paid'),orderBy('paidAt','desc'),limit(50)));
+    const snap=await getDocs(query(collection(db,'dues'),where('status','==','paid'),orderBy('paidAt','desc'),limit(20)));
     S.cashAgg=a;
     S.cashMoves=snap.docs.map(d=>({id:d.id,...d.data()}));
   }catch(e){console.warn('cash load',e.code||e.message);S.cashAgg=null;S.cashMoves=null;subDues('all')}
@@ -2278,7 +2278,7 @@ window.enablePush=async()=>{
     await navigator.serviceWorker.ready;
     const t=await getToken(getMessaging(app0),{vapidKey:VAPID_KEY,serviceWorkerRegistration:reg});
     if(!t){return alert('تعذر إنشاء توكن الإشعارات');}
-    await updateDoc(doc(db,'users',auth.currentUser.uid),{tokens:arrayUnion(t)});
+    if(!(me&&Array.isArray(me.tokens)&&me.tokens.indexOf(t)>=0))if(!(me&&Array.isArray(me.tokens)&&me.tokens.indexOf(t)>=0))await updateDoc(doc(db,'users',auth.currentUser.uid),{tokens:arrayUnion(t)});
     const ack=await Promise.race([waitForPendingWrites(db).then(()=>true).catch(()=>false),new Promise(r=>setTimeout(()=>r(false),12000))]);
     localStorage.setItem('pushTok',t);
     if(!ack)return alert('تم إنشاء توكن الإشعارات لكنه لم يصل للسيرفر. تأكد من الاتصال بالإنترنت وأعد المحاولة.');
