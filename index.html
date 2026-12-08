@@ -1753,11 +1753,13 @@ function fundHomeCard(){
 window.fundRefresh=async silent=>{
   if(!(superadmin||admin))return;
   try{
-    const [i,e]=await Promise.all([
-      getAggregateFromServer(query(collection(db,'dues'),where('status','==','paid')),{total:sum('amount')}),
-      getAggregateFromServer(query(collection(db,'expenses'),where('status','==','approved')),{total:sum('amount')})
-    ]);
-    const inc=+i.data().total||0,exp=+e.data().total||0;
+    const i=await getAggregateFromServer(query(collection(db,'dues'),where('status','==','paid')),{total:sum('amount')});
+    // أمين الصندوق مش مسموح له يقرا كل المصروفات (قاعدة expenses)، فبياخد المعتمد من الملخص المحفوظ.
+    // السوبر أدمن بيحسبها من المصروفات المعتمدة مباشرة.
+    const exp=superadmin
+      ?(+((await getAggregateFromServer(query(collection(db,'expenses'),where('status','==','approved')),{total:sum('amount')})).data().total)||0)
+      :(+((S.cashSummary||{}).approvedExpenses)||0);
+    const inc=+i.data().total||0;
     await setDoc(doc(db,'settings','cashSummary'),{paidDues:inc,approvedExpenses:exp,balance:inc-exp,unitCount:UNITS.length,updatedAt:Date.now()},{merge:true});
     if(!silent)alert('تم تحديث أرقام الصندوق الظاهرة لكل السكان.');
   }catch(e){if(!silent)alert('تعذر تحديث أرقام الصندوق: '+(e.code||e.message))}
