@@ -726,9 +726,52 @@ window.addAnn=()=>{const t=$('#t').value.trim();if(t)wr(async()=>{const id=uidg(
 
 const payLinkURL=()=>{const u=String((S.set&&S.set.instapay)||'').trim();return /^https?:\/\//i.test(u)?u:''};
 const payBtnHTML=()=>{const u=payLinkURL();return u?`<a class="paybtn" href="${esc(u)}" target="_blank" rel="noopener noreferrer">ادفع بإنستاباي</a>`:''};
+window.duesMoreOpen=false;
+window.duesMoreToggle=()=>{
+  window.duesMoreOpen=!window.duesMoreOpen;
+  const box=document.getElementById('duesMoreBox');
+  if(box)box.style.display=window.duesMoreOpen?'block':'none';
+  const btn=document.getElementById('duesMoreBtn');
+  if(btn)btn.textContent=window.duesMoreOpen?'عرض أقل':'عرض المزيد';
+};
 function vDues(){
   const d=[...S.dues].sort((a,b)=>b.month.localeCompare(a.month));
-  $('#v').innerHTML=`<div class="card"><div class="mu">المتبقي عليك</div><div id="oweBox"><div class="duebig">…</div><div class="duesub">جارٍ تحميل الرسوم…</div></div></div>${payBtnHTML()}${S.set.text?`<div class="card paytick"><b>طريقة السداد</b><div class="tick" aria-label="${esc(S.set.text)}"><div class="tick-run" style="animation-duration:${Math.max(14,Math.min(38,Math.round(String(S.set.text).length/5)))}s"><span class="tick-item">${esc(S.set.text)}</span><span class="tick-item" aria-hidden="true">${esc(S.set.text)}</span></div></div></div>`:''}`+(d.map(x=>`<div class="card"><div class="row"><span>${esc(x.month)} · ${esc(x.amount)} جنيه</span><b class="${x._pw?'bad':ST[x.status][1]}">${x._pw?'⏳ لم يُرسل بعد':ST[x.status][0]}</b></div>${x.status==='unpaid'?`<button onclick="pick('${x.id}')">📷 رفع إيصال التحويل</button>`:''}</div>`).join('')||'<div class="mu">لا توجد رسوم</div>')+'<input id="f" type="file" accept="image/*" hidden>';
+  const _n=new Date(),curMonth=_n.getFullYear()+'-'+String(_n.getMonth()+1).padStart(2,'0');
+  const isAdv=x=>x.status==='unpaid'&&String(x.month||'')>curMonth;
+  const monthsOf=rows=>[...new Set(rows.map(x=>String(x.month||'')).filter(Boolean))];
+  const paidMonths=monthsOf(S.dues.filter(x=>x.status==='paid'));
+  const dueRows=S.dues.filter(x=>x.status==='unpaid'&&!isAdv(x));
+  const dueMonths=monthsOf(dueRows);
+  const monthlyOwe=dueRows.reduce((sum,x)=>sum+(+x.amount||0),0);
+  const projectOwe=(S.po||[])
+    .filter(x=>x.unit===me.unit&&x.status!=='cancelled'&&(x.status==='new'||x.status==='draft'))
+    .reduce((sum,x)=>sum+(+x.total||0),0);
+  const totalOwe=monthlyOwe+projectOwe;
+  const ok=!!ready.dues;
+  const oweParts=[];
+  if(dueMonths.length)oweParts.push('الرسوم المستحقة عن: '+dueMonths.slice().sort((a,b)=>b.localeCompare(a)).join('، '));
+  if(projectOwe>0)oweParts.push('مشاريع: '+projectOwe+' جنيه');
+  if(ok&&!oweParts.length)oweParts.push('كل رسومك المسجلة مدفوعة');
+  const card=x=>`<div class="card"><div class="row"><span>${esc(x.month)} · ${esc(x.amount)} جنيه</span><b class="${x._pw?'bad':ST[x.status][1]}">${x._pw?'⏳ لم يُرسل بعد':ST[x.status][0]}</b></div>${x.status==='unpaid'?`<button onclick="pick('${x.id}')">📷 رفع إيصال التحويل</button>`:''}</div>`;
+  const all=d.map(card);
+  const head=all.slice(0,3).join('');
+  const rest=all.slice(3).join('');
+  const more=rest?`<div id="duesMoreBox" style="display:${window.duesMoreOpen?'block':'none'}">${rest}</div><button class="s" id="duesMoreBtn" onclick="duesMoreToggle()">${window.duesMoreOpen?'عرض أقل':'عرض المزيد'}</button>`:'';
+  $('#v').innerHTML=`
+    <div class="card">
+      <h2 style="white-space:normal;overflow-wrap:anywhere;line-height:1.45;margin:0 0 10px">كشف مساهمة الوحدة في صندوق العمارة</h2>
+      <div class="fund-metrics">
+        <div class="fund-metric"><div class="mu label">عدد الشهور المدفوعة</div><b class="ok">${ok?paidMonths.length:'…'}</b><div class="mu unit">شهر</div></div>
+        <div class="fund-metric"><div class="mu label">عدد الشهور المستحقة</div><b class="${dueMonths.length?'bad':'ok'}">${ok?dueMonths.length:'…'}</b><div class="mu unit">شهر</div></div>
+        <div class="fund-metric"><div class="mu label">المبلغ المتبقي عليك</div><b class="${totalOwe?'bad':'ok'}">${ok?totalOwe:'…'}</b><div class="mu unit">جنيه</div></div>
+      </div>
+      ${oweParts.length?`<div class="mu" style="margin-top:8px">${esc(oweParts.join(' · '))}</div>`:''}
+    </div>
+    ${payBtnHTML()}
+    ${S.set.text?`<div class="card paytick"><b>طريقة السداد</b><div class="tick" aria-label="${esc(S.set.text)}"><div class="tick-run" style="animation-duration:${Math.max(14,Math.min(38,Math.round(String(S.set.text).length/5)))}s"><span class="tick-item">${esc(S.set.text)}</span><span class="tick-item" aria-hidden="true">${esc(S.set.text)}</span></div></div></div>`:''}
+    ${head}
+    ${more}
+    <input id="f" type="file" accept="image/*" hidden>`;
 }
 let pid=null;
 window.pick=id=>{pid=id;const f=$('#f');f.value='';f.onchange=()=>f.files[0]&&upload(f.files[0]);f.click()};
@@ -2338,28 +2381,6 @@ const _vD2=vDues;
 vDues=function(){
   _vD2();
 
-  const paidByUnit=S.dues
-    .filter(x=>x.status==='paid')
-    .reduce((sum,x)=>sum+(+x.amount||0),0);
-  const summaryOk=!S.cashSummaryError;
-  const approvedExpenses=summaryOk?(+S.cashSummary.approvedExpenses||0):0;
-  const expenseShare=approvedExpenses/UNITS.length;
-  const netContribution=paidByUnit-expenseShare;
-  const accountCard=document.createElement('div');
-  accountCard.className='card';
-  accountCard.innerHTML=`
-    <div class="row"><h2>كشف مساهمة الوحدة في صندوق العمارة</h2><span class="mu">${UNITS.length} وحدة · حصة متساوية</span></div>
-    <div class="fund-metrics">
-      <div class="fund-metric"><div class="mu label">رسوم مدفوعة</div><b class="ok">${money2(paidByUnit)}</b><div class="mu unit">جنيه</div></div>
-      <div class="fund-metric"><div class="mu label">حصة المصروفات المعتمدة</div><b class="bad">${summaryOk?money2(expenseShare):'غير متاح'}</b><div class="mu unit">${summaryOk?'جنيه':''}</div></div>
-      <div class="fund-metric"><div class="mu label">صافي المساهمة الدفتري</div><b class="${netContribution<0?'bad':'ok'}">${summaryOk?money2(netContribution):'غير متاح'}</b><div class="mu unit">${summaryOk?'جنيه':''}</div></div>
-    </div>
-    <div class="mu" style="margin-top:10px">حصة الوحدة = إجمالي المصروفات المعتمدة ÷ ${UNITS.length}. الوحدات الشاغرة داخلة في القسمة وتتراكم عليها حصتها للتحصيل عند إسكانها. هذا رصيد دفتري تقديري وليس مبلغًا نقديًا مخصصًا أو مستحقًا للاسترداد تلقائيًا. الرسوم غير المسددة تظهر منفصلة أعلاه.</div>
-    ${S.cashSummaryError?`<div class="bad">تعذر قراءة ملخص المصروفات (${esc(S.cashSummaryError)}). يلزم السماح للسكان بقراءة المستند settings/cashSummary في قواعد Firestore.</div>`:''}
-    <div class="mu">آخر تحديث لملخص المصروفات: ${S.cashSummary.updatedAt?new Date(S.cashSummary.updatedAt).toLocaleString('ar-EG'):'لم يُسجل بعد'}</div>
-  `;
-  const dueSummary=document.querySelector('#v .card');
-  if(dueSummary)dueSummary.after(accountCard);else $('#v').prepend(accountCard);
 
   const projectOrders=(S.po||[])
     .filter(x=>x.unit===me.unit&&x.status!=='cancelled')
@@ -2367,31 +2388,6 @@ vDues=function(){
 
   const _n=new Date(),curMonth=_n.getFullYear()+'-'+String(_n.getMonth()+1).padStart(2,'0');
   const isAdvance=x=>x.status==='unpaid'&&String(x.month||'')>curMonth;
-  const monthlyOwe=S.dues
-    .filter(x=>x.status==='unpaid'&&!isAdvance(x))
-    .reduce((sum,x)=>sum+(+x.amount||0),0);
-
-  const projectOwe=projectOrders
-    .filter(x=>x.status==='new'||x.status==='draft')
-    .reduce((sum,x)=>sum+(+x.total||0),0);
-
-  const totalOwe=monthlyOwe+projectOwe;
-
-  const oweBox=document.querySelector('#v #oweBox');
-
-  if(oweBox&&ready.dues){
-    const oweMonths=[...new Set(
-      S.dues
-        .filter(x=>x.status==='unpaid'&&!isAdvance(x))
-        .map(x=>String(x.month||''))
-        .filter(Boolean)
-    )].sort((a,b)=>b.localeCompare(a));
-    const oweParts=[];
-    if(oweMonths.length)oweParts.push('الرسوم عن: '+oweMonths.join('، '));
-    if(projectOwe>0)oweParts.push('مشاريع: '+projectOwe+' جنيه');
-    const oweSub=oweParts.length?oweParts.join(' · '):'كل رسومك المسجلة مدفوعة';
-    oweBox.innerHTML=`<div class="duebig ${totalOwe?'bad':'ok'}">${totalOwe?'عليك '+totalOwe+' جنيه':'مفيش عليك حاجة'}</div><div class="duesub">${esc(oweSub)}</div>`;
-  }
 
   document.querySelectorAll('#v .card').forEach(card=>{
     const row=card.querySelector('.row');
