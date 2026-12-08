@@ -3233,7 +3233,8 @@ function pjAdminList(){
           </div>
 
           <div class="mu">
-            ${o.length} طلب · المطلوب ${s(()=>1)} · المحصّل ${s(pjPd)}
+            الأساسي: محصّل ${s(x=>x.kind==='base'&&pjPd(x))} من ${s(x=>x.kind==='base')} · باقي على السكان ${s(x=>x.kind==='base')-s(x=>x.kind==='base'&&pjPd(x))}
+            · الإضافات: ${o.filter(x=>x.kind!=='base').length} طلب بمبلغ ${s(x=>x.kind!=='base')}
           </div>
 
           <button
@@ -3404,15 +3405,21 @@ window.pjDo=k=>{
 let pcF={t:'',s:'',a:'',st:'owed'};
 const PCS={owed:['مستحق للمورد','wn'],paid:['مدفوع للمورد','ok']};
 function pjCostBox(p){
-  const o=S.po.filter(x=>x.pid===p.id&&x.status!=='cancelled'),sm=f=>o.filter(f).reduce((a,x)=>a+(+x.total||0),0);
+  const all=S.po.filter(x=>x.pid===p.id&&x.status!=='cancelled');
+  const core=all.filter(x=>x.kind==='base'),addons=all.filter(x=>x.kind!=='base');
+  const sm=(arr,f)=>arr.filter(f).reduce((a,x)=>a+(+x.total||0),0);
   const ls=(S.pc||[]).filter(x=>x.pid===p.id).sort((a,b)=>(+a.createdAt||0)-(+b.createdAt||0));
   const ls2=f=>ls.filter(f).reduce((a,x)=>a+(+x.amount||0),0);
   const plan=ls2(()=>1),out=ls2(x=>x.status==='paid'),due=ls2(x=>x.status!=='paid');
-  const expected=sm(()=>1),got=sm(pjPd),left=expected-got;
+  const cExp=sm(core,()=>1),cGot=sm(core,pjPd),cLeft=cExp-cGot,cCash=cGot-out;
+  const aExp=sm(addons,()=>1),aGot=sm(addons,pjPd),aLeft=aExp-aGot;
+  const ag={};
+  addons.forEach(x=>(x.items||[]).forEach(i=>{if(!(i.q>0))return;const r=ag[i.n]||(ag[i.n]={p:i.p,q:0,pq:0,a:0});r.q+=i.q;if(pjPd(x))r.pq+=i.q;r.a+=i.p*i.q}));
   const st=(k,v,c)=>`<div class="due-stat"><b class="${c||''}">${money(v)}</b><span>${k}</span></div>`;
   const rows=ls.map(x=>`<div class="card"><div class="row"><b>${esc(x.title)}${x.supplier?' — '+esc(x.supplier):''}</b><b>${money(x.amount)} جنيه</b></div><div class="row"><b class="${(PCS[x.status]||PCS.owed)[1]}">${(PCS[x.status]||PCS.owed)[0]}${x.status==='paid'&&x.paidAt?' · '+esc(new Date(+x.paidAt).toLocaleDateString('ar-EG')):''}</b>${superadmin?`<span>${x.status==='paid'?'':`<button class="s" onclick="pcPay('${x.id}')">تم الدفع للمورد</button>`}<button class="s" onclick="pcEdit('${x.id}')">✏️ تعديل المبلغ</button><button class="s" onclick="pcDel('${x.id}')">🗑️ حذف</button></span>`:''}</div>${x.note?`<div class="mu">${esc(x.note)}</div>`:''}</div>`).join('')||'<div class="mu">لا توجد بنود تكلفة بعد</div>';
   const form=superadmin?`<div class="card"><b>إضافة بند تكلفة</b><input placeholder="البند (مثال: كالون وشفرات)" value="${esc(pcF.t)}" oninput="pcSet('t',this.value)"><input placeholder="المورد (اختياري)" value="${esc(pcF.s)}" oninput="pcSet('s',this.value)"><input type="number" min="0" placeholder="المبلغ بالجنيه" value="${esc(pcF.a)}" oninput="pcSet('a',this.value)"><select onchange="pcSet('st',this.value)"><option value="owed" ${pcF.st==='owed'?'selected':''}>مستحق للمورد (لم يُدفع بعد)</option><option value="paid" ${pcF.st==='paid'?'selected':''}>مدفوع للمورد</option></select><button onclick="pcAdd('${p.id}')">إضافة</button></div>`:'';
-  return `<div class="noprint"><h2>تكاليف المشروع</h2><div class="card"><div class="mu">حساب المشروع منفصل عن رصيد الصندوق ولا يظهر في المصروفات</div><div class="due-stats">${st('التكلفة الكلية',plan)}${st('المحصّل من السكان',got,'ok')}${st('مدفوع للموردين',out)}${st('مستحق للموردين',due,due>0?'bad':'')}${st('متبقي على السكان',left,left>0?'bad':'')}${st('المحصّل ناقص المدفوع للموردين',got-out,got-out<0?'bad':'ok')}</div><div class="mu">إجمالي المطلوب من السكان: ${money(expected)} جنيه</div></div>${rows}${form}</div>`;
+  const addRows=Object.keys(ag).map(k=>{const r=ag[k];return `<div class="card"><div class="row"><b>${esc(k)}</b><b>${money(r.a)} جنيه</b></div><div class="row mu">السعر ${money(r.p)} · مطلوب ${r.q} · مسدد ${r.pq}${r.pq<r.q?' · باقي '+(r.q-r.pq):''}</div></div>`}).join('')||'<div class="mu">لا توجد طلبات إضافية</div>';
+  return `<div class="noprint"><h2>المشروع الأساسي</h2><div class="card"><div class="mu">حساب المشروع منفصل عن رصيد الصندوق ولا يظهر في المصروفات</div><div class="due-stats">${st('تكلفة المشروع',plan)}${st('المحصّل من السكان',cGot,'ok')}${st('الباقي على السكان',cLeft,cLeft>0?'bad':'')}${st('المدفوع للمورد',out)}${st('المتبقي للمورد',due,due>0?'bad':'')}${st('المتبقي كاش',cCash,cCash<0?'bad':'ok')}</div><div class="mu">${core.length} وحدة في الأساسي · إجمالي المطلوب ${money(cExp)} جنيه · إجمالي الإضافات ${money(aExp)} جنيه</div></div>${rows}${form}<h2>الطلبات الإضافية</h2><div class="card"><div class="mu">الشفرات الإضافية والريموت — منفصلة تمامًا عن حساب المشروع الأساسي</div><div class="due-stats">${st('عدد الطلبات',addons.length)}${st('المطلوب',aExp)}${st('المحصّل',aGot,'ok')}${st('الباقي',aLeft,aLeft>0?'bad':'')}</div></div>${addRows}</div>`;
 }
 window.pcSet=(k,v)=>{pcF[k]=v};
 window.pcAdd=pid=>{
