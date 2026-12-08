@@ -177,8 +177,9 @@ const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const money=n=>Number(n||0).toLocaleString('ar-EG');
 const money2=n=>Number(n||0).toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2});
 const isDel=v=>!!v&&(v.deleted===true||v.status==='deleted');
-const DEL_PATCH=()=>({deleted:true,deletedAt:Date.now(),updatedAt:serverTimestamp(),status:'deleted'});
-const dateValue=v=>typeof v==='number'||(typeof v==='string'&&/^\d{4}-\d\d-\d\dT/.test(v))?new Date(v).toLocaleDateString('ar-EG'):(v||'');
+const DEL_PATCH=()=>({deleted:true,deletedAt:serverTimestamp(),updatedAt:serverTimestamp(),status:'deleted'});
+const ms=v=>{if(v==null)return 0;if(typeof v==='number')return v;if(typeof v==='object'&&typeof v.toMillis==='function')return v.toMillis();const t=Date.parse(v);return Number.isFinite(t)?t:0};
+const dateValue=v=>typeof v==='number'||(typeof v==='string'&&/^\d{4}-\d\d-\d\dT/.test(v))||(v&&typeof v.toDate==='function')?new Date(ms(v)).toLocaleDateString('ar-EG'):(v||'');
 const timestampValue=v=>typeof v==='number'?v:(Date.parse(v)||0);
 const uidg=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const today=()=>new Date().toLocaleDateString('ar-EG');
@@ -816,7 +817,7 @@ function vDuesA(){
   const rowHtml=x=>`
         <div class="due-item">
           <div class="due-item-head"><div><b>${esc(ulabel(x.unit))}</b><div class="mu">${esc(x.month)} · ${x.desc?esc(x.desc):'بدون توصيف'}</div></div><div class="due-amount">${esc(x.amount)} جنيه</div><b class="${ST[x.status][1]}">${ST[x.status][0]}</b></div>
-          ${x.status==='paid'&&x.confirmedAt?`<div class="mu">تم التأكيد بواسطة ${esc(x.confirmedByName||'—')} · ${new Date(x.confirmedAt).toLocaleString('ar-EG')} · ${x.confirmMethod==='cash'?'تحصيل نقدي':'بعد مراجعة إيصال'}</div>`:''}
+          ${x.status==='paid'&&x.confirmedAt?`<div class="mu">تم التأكيد بواسطة ${esc(x.confirmedByName||'—')} · ${new Date(ms(x.confirmedAt)).toLocaleString('ar-EG')} · ${x.confirmMethod==='cash'?'تحصيل نقدي':'بعد مراجعة إيصال'}</div>`:''}
           <div class="due-actions">
             ${x.receipt?`<button class="s" onclick="rc('${x.id}')">عرض الإيصال</button>`:''}
             ${!superadmin&&x.status!=='paid'?`<button class="s" onclick="confirmCashDue('${x.id}')">✓ تأكيد الدفع</button>`:''}
@@ -955,7 +956,7 @@ window.setD=(id,s)=>wrOk(async()=>{
   if(s!=='paid')return await updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:'',updatedAt:serverTimestamp()}).then(()=>{duesPatchLocal(id,s);pushNotify('due_review',id);arrTouch()});
   const d0=S.dues.find(x=>x.id===id)||{},now=Date.now();
   // سجل التأكيد: من أكّد، ومتى، وبأي طريقة (نقدًا أو بعد مراجعة إيصال)
-  return await updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash',updatedAt:serverTimestamp()}).then(()=>{duesPatchLocal(id,s);syncPush('due_paid',id);pushNotify('due_review',id);arrTouch()});
+  return await updateDoc(doc(db,'dues',id),{status:s,paidAt:serverTimestamp(),confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:serverTimestamp(),confirmMethod:d0.receipt?'receipt':'cash',updatedAt:serverTimestamp()}).then(()=>{duesPatchLocal(id,s);syncPush('due_paid',id);pushNotify('due_review',id);arrTouch()});
   }finally{busyDue.delete(id)}
 });
 window.confirmCashDue=id=>{
@@ -1777,6 +1778,7 @@ let cashReportMonth=month0();
 function cashPaidMonth(d){
   const p=d.paidAt;
   if(typeof p==='number'&&p>0)return new Date(p).toISOString().slice(0,7);
+  if(p&&typeof p.toDate==='function')return new Date(p.toMillis()).toISOString().slice(0,7);
   if(typeof p==='string'){
     const iso=p.match(/^(\d{4}-\d\d)/);if(iso)return iso[1];
     const parsed=Date.parse(p);if(Number.isFinite(parsed))return new Date(parsed).toISOString().slice(0,7);
@@ -1884,7 +1886,7 @@ function vCash(){
   }
   const rowsAgg=rows=>{const o={paid:{n:0,total:0},pending:{n:0,total:0},unpaid:{n:0,total:0}};rows.forEach(x=>{const s=o[x.status]||(o[x.status]={n:0,total:0});s.n++;s.total+=(+x.amount||0)});return o};
   const cashAgg=S.cashAgg||(S.dues.length?rowsAgg(S.dues):{paid:{n:0,total:0},pending:{n:0,total:0}});
-  const incomeRows=S.cashMoves||(S.dues.length?S.dues.filter(x=>x.status==='paid').sort((a,b)=>(+b.paidAt||0)-(+a.paidAt||0)).slice(0,50):[]);
+  const incomeRows=S.cashMoves||(S.dues.length?S.dues.filter(x=>x.status==='paid').sort((a,b)=>ms(b.paidAt)-ms(a.paidAt)).slice(0,50):[]);
   const pendingIncomeRows=[];
   const approvedRows=S.expenses.filter(x=>x.status==='approved');
   const pendingRows=S.expenses.filter(x=>x.status==='pending');
@@ -1896,8 +1898,8 @@ function vCash(){
   const balance=income-approved;
   const expectedBalance=balance+pendingIncome-pending;
   const movements=[
-    ...incomeRows.map(x=>({ts:x.paidAt||x.createdAt||0,date:dateValue(x.paidAt)||x.month||'—',title:'رسوم '+(x.month||'شهرية'),detail:ulabel(x.unit),amount:+x.amount||0,kind:'income',status:'مدفوع'})),
-    ...approvedRows.map(x=>({ts:x.reviewedAt||x.createdAt||0,date:x.spentAt||'—',title:x.title||'مصروف',detail:x.description||'',amount:+x.amount||0,kind:'expense',status:'معتمد'}))
+    ...incomeRows.map(x=>({ts:ms(x.paidAt||x.createdAt),date:dateValue(x.paidAt)||x.month||'—',title:'رسوم '+(x.month||'شهرية'),detail:ulabel(x.unit),amount:+x.amount||0,kind:'income',status:'مدفوع'})),
+    ...approvedRows.map(x=>({ts:ms(x.reviewedAt||x.createdAt),date:x.spentAt||'—',title:x.title||'مصروف',detail:x.description||'',amount:+x.amount||0,kind:'expense',status:'معتمد'}))
   ].sort((a,b)=>timestampValue(b.ts)-timestampValue(a.ts)).slice(0,50);
   const report=cashReportData();
   const reportRows=[
@@ -1985,7 +1987,7 @@ function expRows(){
   const push=d=>{if(d&&d.id&&!seen.has(d.id)){seen.add(d.id);out.push(d)}};
   expRuns.forEach(r=>(r.docs||[]).forEach(push));
   expMore.forEach(push);
-  return out.sort((x,y)=>String(y.spentAt||'').localeCompare(String(x.spentAt||''))||((y.createdAt||0)-(x.createdAt||0)));
+  return out.sort((x,y)=>String(y.spentAt||'').localeCompare(String(x.spentAt||''))||(ms(y.createdAt)-ms(x.createdAt)));
 }
 function expStopAll(){
   expRuns.forEach(r=>{if(r.stop){try{r.stop()}catch(e){}r.stop=null}});
@@ -2161,7 +2163,7 @@ function vExpenses(){
       ${list.map(x=>`
         <div class="card"><div class="row"><b>${esc(x.title||'مصروف')}</b><b class="${x.status==='approved'?'ok':x.status==='rejected'?'bad':'wn'}">${x.status==='approved'?'معتمد':x.status==='rejected'?'مرفوض':'قيد المراجعة'}</b></div>
         <div>القيمة: <b>${money(x.amount)} جنيه</b></div><div class="mu">التاريخ: ${esc(x.spentAt||'—')} · ${esc(x.description||'لا توجد تفاصيل')}</div>
-        ${x.status!=='pending'&&x.reviewedByName?`<div class="mu">${x.status==='approved'?'اعتمده':'رفضه'}: ${esc(x.reviewedByName)} · ${esc(new Date(x.reviewedAt||0).toLocaleString('ar-EG'))}</div>`:''}
+        ${x.status!=='pending'&&x.reviewedByName?`<div class="mu">${x.status==='approved'?'اعتمده':'رفضه'}: ${esc(x.reviewedByName)} · ${esc(new Date(ms(x.reviewedAt)).toLocaleString('ar-EG'))}</div>`:''}
         ${x.receipt?`<button class="s" onclick="showExpenseReceipt('${x.id}')">عرض إيصال المصروف</button>`:''}
         ${x.status!=='pending'?`<button class="s" onclick="resetExpenseToPending('${x.id}')">إعادة إلى قيد المراجعة</button>`:''}
         ${x.status==='rejected'?`<button class="d" onclick="deleteRejectedExpense('${x.id}')">حذف المصروف المرفوض</button>`:''}</div>
@@ -2192,7 +2194,7 @@ window.reviewExpense=async(id,status)=>{
   if(note===null)return;
   const file=status==='approved'?document.getElementById('exReviewReceipt-'+id)?.files[0]:null;
   wr(async()=>{
-    const data={status:status,reviewedBy:auth.currentUser.uid,reviewedByName:actorInfo().actorName,reviewedAt:Date.now(),reviewNote:note.trim(),updatedAt:serverTimestamp()};
+    const data={status:status,reviewedBy:auth.currentUser.uid,reviewedByName:actorInfo().actorName,reviewedAt:serverTimestamp(),reviewNote:note.trim(),updatedAt:serverTimestamp()};
     if(status==='rejected')data.receipt='';
     if(file)data.receipt=await readExpenseReceipt(file);
     const b=writeBatch(db);
@@ -2269,7 +2271,7 @@ window.addExpense=()=>{
   if(!(amount>0))return alert('أدخل قيمة صحيحة للمصروف');
   if(!spentAt)return alert('حدد تاريخ المصروف');
   wr(async()=>{
-    const data={title:title,amount:amount,description:description,spentAt:spentAt,status:'pending',createdBy:auth.currentUser.uid,createdAt:Date.now(),updatedAt:serverTimestamp(),deleted:false};
+    const data={title:title,amount:amount,description:description,spentAt:spentAt,status:'pending',createdBy:auth.currentUser.uid,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),deleted:false};
     if(file)data.receipt=await readExpenseReceipt(file);
     const eid=uidg();
     await setDoc(doc(db,'expenses',eid),data);
@@ -2386,7 +2388,7 @@ window.genDues=()=>{
             status:'unpaid',
             batchId,
             batchType:type,
-            createdAt,
+            createdAt:serverTimestamp(),
             updatedAt:serverTimestamp(),
             deleted:false
           }
