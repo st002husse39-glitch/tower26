@@ -95,6 +95,7 @@ table.rt td[data-label]::before,table.pjt td[data-label]::before{content:attr(da
 <style id="tickcss">
 /* شريط طريقة السداد المتحرك */
 .paytick .tick{position:relative;overflow:hidden;margin-top:8px;border-radius:10px;border:1px solid var(--bd);background:linear-gradient(180deg,#f0d59a12,#f0d59a06);padding:8px 0;-webkit-mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent);mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent)}
+.paytext{white-space:normal;overflow-wrap:anywhere;line-height:1.6;margin-top:6px;font-size:15px}
 .paytick .tick-run{display:inline-flex;white-space:nowrap;animation-name:t26tick;animation-timing-function:linear;animation-iteration-count:infinite;will-change:transform}
 .paytick .tick-item{font-size:14px;font-weight:800;color:var(--pr);padding-inline-end:56px}
 .paybtn{display:block;text-align:center;text-decoration:none;font-weight:800;font-size:15px;padding:14px 16px;margin:0 0 10px;border-radius:12px;background:linear-gradient(135deg,#d8b96a,#b8912f);color:#231a06;border:1px solid #b8912f}
@@ -584,7 +585,7 @@ function startData(){
     sub('ann',c('announcements'),x=>{if(x.type==='added'&&!admin)notify('📢 '+x.doc.data().title,x.doc.data().body)});
   }else if(tab==='dues'){
     watchDoc('set',doc(db,'settings','pay'));
-    if(!admin)watchDoc('cashSummary',doc(db,'settings','cashSummary'));
+    watchDoc('cashSummary',doc(db,'settings','cashSummary'));
     if(admin){
       watchDoc('duesMonths',doc(db,'settings','duesMonths'));
       duesAggLoad();
@@ -665,14 +666,13 @@ function hmGroups(){
 }
 function vHome(){
   const B=hmBadges();
-  let h='<div class="hm-title">اختر القسم</div><div class="hm-grid">';
+  let h='<div class="hm-title">اختر القسم</div>';
   hmGroups().forEach(g=>{
-    h+='<div class="hm-grp">'+g[0]+'</div>'+g[1].map(c=>{
+    h+='<div class="hm-grp">'+g[0]+'</div>';if(g[0]==='المالية')h+=fundHomeCard();h+='<div class="hm-grid">'+g[1].map(c=>{
       const id=c[0],name=c[1],n=B[id]||0;
       return '<button class="hm-card" onclick="go(\''+id+'\')"><span class="hm-ic">'+(HM_IMG[id]?'<img src="'+HM_IMG[id]+'" alt="">':'')+'</span><span class="hm-name">'+name+'</span>'+(n?'<span class="hm-badge">'+(n>99?'99+':n)+'</span>':'')+'</button>';
-    }).join('');
+    }).join('')+'</div>';
   });
-  h+='</div>';
   const v=document.getElementById('v');
   if(v)v.innerHTML=h;
 }
@@ -686,7 +686,7 @@ function draw(){
   if(tab==='home'){vHome();pendBar();return}
   const bk=document.getElementById('bk');
   if(bk)bk.innerHTML='<div class="hm-back"><button onclick="home()">→ الرئيسية</button></div>';
-  ({ann:vAnn,dues:admin?vDuesA:vDues,req:vReq,exp:vExpenses,cash:vCash,vote:vVote,res:vRes,me:vMe}[tab]||vAnn)();
+  ({ann:vAnn,dues:admin?vDuesA:vDues,fund:vFund,req:vReq,exp:vExpenses,cash:vCash,vote:vVote,res:vRes,me:vMe}[tab]||vAnn)();
   pendBar();
 }
 function closeOtherTabFeeds(keep){
@@ -768,7 +768,7 @@ function vDues(){
       ${oweParts.length?`<div class="mu" style="margin-top:8px">${esc(oweParts.join(' · '))}</div>`:''}
     </div>
     ${payBtnHTML()}
-    ${S.set.text?`<div class="card paytick"><b>طريقة السداد</b><div class="tick" aria-label="${esc(S.set.text)}"><div class="tick-run" style="animation-duration:${Math.max(14,Math.min(38,Math.round(String(S.set.text).length/5)))}s"><span class="tick-item">${esc(S.set.text)}</span><span class="tick-item" aria-hidden="true">${esc(S.set.text)}</span></div></div></div>`:''}
+    ${S.set.text?`<div class="card"><b>طريقة السداد</b><div class="paytext">${esc(S.set.text)}</div></div>`:''}
     ${head}
     ${more}
     <input id="f" type="file" accept="image/*" hidden>`;
@@ -1736,6 +1736,54 @@ window.exportCashReport=()=>{
   const csv='\ufeff'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='cash-review-'+cashReportMonth+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
+function fundHomeCard(){
+  const cs=S.cashSummary||{};
+  const inc=(cs.paidDues==null||cs.paidDues==='')?null:(+cs.paidDues||0);
+  const exp=+cs.approvedExpenses||0;
+  const bal=inc==null?null:inc-exp;
+  const f=v=>v==null?'—':Number(v).toLocaleString('en-US');
+  return `<div class="card" style="cursor:pointer" onclick="go('fund')">
+    <div class="row"><b>صندوق العمارة</b><span class="mu">عرض التفاصيل ›</span></div>
+    <div class="fund-metrics">
+      <div class="fund-metric"><div class="mu label">إجمالي الإيرادات</div><b class="ok">${f(inc)}</b></div>
+      <div class="fund-metric"><div class="mu label">إجمالي المصروفات</div><b class="bad">${f(inc==null?null:exp)}</b></div>
+      <div class="fund-metric"><div class="mu label">رصيد الصندوق</div><b class="${bal!=null&&bal<0?'bad':'ok'}">${f(bal)}</b></div>
+    </div></div>`;
+}
+let fundAutoDone=false;
+window.fundRefresh=async silent=>{
+  if(!superadmin)return;
+  try{
+    const [i,e]=await Promise.all([
+      getAggregateFromServer(query(collection(db,'dues'),where('status','==','paid')),{total:sum('amount')}),
+      getAggregateFromServer(query(collection(db,'expenses'),where('status','==','approved')),{total:sum('amount')})
+    ]);
+    const inc=+i.data().total||0,exp=+e.data().total||0;
+    await setDoc(doc(db,'settings','cashSummary'),{paidDues:inc,approvedExpenses:exp,balance:inc-exp,unitCount:UNITS.length,updatedAt:Date.now()},{merge:true});
+    if(!silent)alert('تم تحديث أرقام الصندوق الظاهرة لكل السكان.');
+  }catch(e){if(!silent)alert('تعذر تحديث أرقام الصندوق: '+(e.code||e.message))}
+};
+function vFund(){
+  const cs=S.cashSummary||{};
+  const inc=(cs.paidDues==null||cs.paidDues==='')?null:(+cs.paidDues||0);
+  const exp=+cs.approvedExpenses||0;
+  const bal=inc==null?null:inc-exp;
+  const f=v=>v==null?'غير متاح':Number(v).toLocaleString('en-US');
+  $('#v').innerHTML=`
+    <div class="card">
+      <div class="row"><h2 style="white-space:normal;line-height:1.45;margin:0">صندوق العمارة</h2>${superadmin?'<button class="s" onclick="fundRefresh()">تحديث الأرقام</button>':''}</div>
+      <div class="fund-metrics">
+        <div class="fund-metric"><div class="mu label">إجمالي الإيرادات</div><b class="ok">${f(inc)}</b><div class="mu unit">${inc==null?'':'جنيه'}</div></div>
+        <div class="fund-metric"><div class="mu label">إجمالي المصروفات</div><b class="bad">${f(inc==null?null:exp)}</b><div class="mu unit">${inc==null?'':'جنيه'}</div></div>
+        <div class="fund-metric"><div class="mu label">رصيد الصندوق</div><b class="${bal!=null&&bal<0?'bad':'ok'}">${f(bal)}</b><div class="mu unit">${bal==null?'':'جنيه'}</div></div>
+      </div>
+      <div class="mu" style="margin-top:10px">الإيرادات = الرسوم المدفوعة، والمصروفات = المعتمدة فقط. تحصيلات المشاريع (الكالون وغيره) مش داخلة في الرصيد.</div>
+      <div class="mu">${cs.updatedAt?'آخر تحديث: '+new Date(cs.updatedAt).toLocaleString('en-GB'):'لسه مفيش تحديث مسجل'}</div>
+      ${inc==null?'<div class="wn">أرقام الصندوق لسه ماتحدثتش. تفتح الشاشة دي من حساب المدير مرة واحدة لتتحدث لكل السكان.</div>':''}
+    </div>`;
+  if(superadmin&&!fundAutoDone){fundAutoDone=true;fundRefresh(true)}
+}
+
 function vCash(){
   if(!superadmin){
     $('#v').innerHTML='<div class="card">لا تملك صلاحية عرض الصندوق</div>';
