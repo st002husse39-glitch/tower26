@@ -1750,9 +1750,8 @@ function fundHomeCard(){
       <div class="fund-metric"><div class="mu label">رصيد الصندوق</div><b class="${bal!=null&&bal<0?'bad':'ok'}">${f(bal)}</b></div>
     </div></div>`;
 }
-let fundAutoDone=false;
 window.fundRefresh=async silent=>{
-  if(!superadmin)return;
+  if(!(superadmin||admin))return;
   try{
     const [i,e]=await Promise.all([
       getAggregateFromServer(query(collection(db,'dues'),where('status','==','paid')),{total:sum('amount')}),
@@ -1763,6 +1762,8 @@ window.fundRefresh=async silent=>{
     if(!silent)alert('تم تحديث أرقام الصندوق الظاهرة لكل السكان.');
   }catch(e){if(!silent)alert('تعذر تحديث أرقام الصندوق: '+(e.code||e.message))}
 };
+// تحديث أرقام الصندوق بعد أي عملية تأكيد/رفض (من غير قراءات عند فتح الشاشة)
+window.fundSync=()=>{try{if(superadmin||admin)fundRefresh(true)}catch(e){}};
 function vFund(){
   const cs=S.cashSummary||{};
   const inc=(cs.paidDues==null||cs.paidDues==='')?null:(+cs.paidDues||0);
@@ -1771,7 +1772,7 @@ function vFund(){
   const f=v=>v==null?'غير متاح':Number(v).toLocaleString('en-US');
   $('#v').innerHTML=`
     <div class="card">
-      <div class="row"><h2 style="white-space:normal;line-height:1.45;margin:0">صندوق العمارة</h2>${superadmin?'<button class="s" onclick="fundRefresh()">تحديث الأرقام</button>':''}</div>
+      <div class="row"><h2 style="white-space:normal;line-height:1.45;margin:0">صندوق العمارة</h2>${(superadmin||admin)?'<button class="s" onclick="fundRefresh()">تحديث الأرقام</button>':''}</div>
       <div class="fund-metrics">
         <div class="fund-metric"><div class="mu label">إجمالي الإيرادات</div><b class="ok">${f(inc)}</b><div class="mu unit">${inc==null?'':'جنيه'}</div></div>
         <div class="fund-metric"><div class="mu label">إجمالي المصروفات</div><b class="bad">${f(inc==null?null:exp)}</b><div class="mu unit">${inc==null?'':'جنيه'}</div></div>
@@ -1779,9 +1780,8 @@ function vFund(){
       </div>
       <div class="mu" style="margin-top:10px">الإيرادات = الرسوم المدفوعة، والمصروفات = المعتمدة فقط. تحصيلات المشاريع (الكالون وغيره) مش داخلة في الرصيد.</div>
       <div class="mu">${cs.updatedAt?'آخر تحديث: '+new Date(cs.updatedAt).toLocaleString('en-GB'):'لسه مفيش تحديث مسجل'}</div>
-      ${inc==null?'<div class="wn">أرقام الصندوق لسه ماتحدثتش. تفتح الشاشة دي من حساب المدير مرة واحدة لتتحدث لكل السكان.</div>':''}
+      ${inc==null?'<div class="wn">أرقام الصندوق لسه ماتحدثتش. بتتحدث تلقائيًا بعد أول تأكيد دفع أو مراجعة مصروف من حساب أمين الصندوق.</div>':''}
     </div>`;
-  if(superadmin&&!fundAutoDone){fundAutoDone=true;fundRefresh(true)}
 }
 
 function vCash(){
@@ -2110,6 +2110,7 @@ window.reviewExpense=async(id,status)=>{
     },{merge:true});
     await b.commit();
     if(status==='approved')syncPush('expense_approved',id);pushNotify('expense_review',id);
+    fundSync();
     alert(status==='approved'?'تم اعتماد المصروف، وسيُخصم من رصيد الصندوق.':'تم رفض المصروف، ولن يُخصم من رصيد الصندوق.');
     draw();expLoadPending();
   });
@@ -2142,6 +2143,7 @@ window.resetExpenseToPending=id=>{
     },{merge:true});
     await b.commit();
     if(x.status==='approved')syncPush('expense_reversed',id);
+    fundSync();
     alert('تم إرجاع المصروف إلى قيد المراجعة، وتمت إزالته من المصروفات المعتمدة.');
     draw();expLoadPending();
   });
@@ -2594,7 +2596,8 @@ function injectContact(){
 new MutationObserver(injectContact).observe(document.getElementById('app'),{childList:true,subtree:true});
 const _setD=window.setD;
 window.setD=(id,s)=>{
-  _setD(id,s);
+  const _p=_setD(id,s);
+  try{Promise.resolve(_p).then(()=>fundSync(),()=>{});}catch(e){}
   if(s!=='paid')return;
   const d=S.dues.find(x=>x.id===id);if(!d)return;
   const us=S.users.filter(x=>x.role!=='admin'&&x.unit===d.unit);
