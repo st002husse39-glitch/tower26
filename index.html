@@ -264,18 +264,22 @@ let nBusy=false;
 function pushNotify(event,ref){
   try{
     if(!NOTIFY_URL||!auth.currentUser)return;
-    const q=nq();q.push({id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(36).slice(2)),event,ref:ref||'',tries:0,at:Date.now()});
+    const key=event+':'+(ref||'');
+    const q=nq();
+    if(q.some(x=>(x.key||(x.event+':'+(x.ref||'')))===key))return;
+    q.push({id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(36).slice(2)),key:key,event,ref:ref||'',tries:0,at:Date.now()});
     nqSet(q.slice(-50));nFlush();
   }catch(e){}
 }
 async function nFlushLoop(){
   for(;;){
     const q=nq();if(!q.length)break;const it=q[0];
+    if(Date.now()-(it.at||0)>900000){nqSet(nq().filter(x=>x.id!==it.id));continue}
     const idToken=await auth.currentUser.getIdToken();
     const ac=new AbortController(),tmo=setTimeout(()=>{try{ac.abort()}catch(e){}},15000);
-    let r;try{r=await fetch(NOTIFY_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},redirect:'follow',keepalive:true,signal:ac.signal,body:JSON.stringify({event:it.event,ref:it.ref,idToken})})}finally{clearTimeout(tmo)}
+    let r;try{r=await fetch(NOTIFY_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},redirect:'follow',keepalive:true,signal:ac.signal,body:JSON.stringify({event:it.event,ref:it.ref,id:(it.key||(it.event+':'+(it.ref||''))),idToken})})}finally{clearTimeout(tmo)}
     const j=await r.json();
-    if(j&&j.ok){nqSet(nq().filter(x=>x.id!==it.id));continue}
+    if(j&&(j.ok||j.dup)){nqSet(nq().filter(x=>x.id!==it.id));continue}
     if(['shape','token','role','doc','auth'].includes(j&&j.err)||++it.tries>=36){nqSet(nq().filter(x=>x.id!==it.id));continue}
     nqSet(nq().map(x=>x.id===it.id?it:x));break;
   }
@@ -941,11 +945,16 @@ function auditSection(){
 }
 // طريقة التأكيد للتقارير: فارغة للرسوم القديمة أو غير المدفوعة
 const confirmLabel=x=>x.status==='paid'&&x.confirmMethod?(x.confirmMethod==='cash'?'نقدي':'إيصال'):'';
+const busyDue=new Set();
 window.setD=(id,s)=>wrOk(async()=>{
-  if(s!=='paid')return updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:''}).then(()=>{duesPatchLocal(id,s);pushNotify('due_review',id);arrTouch()});
+  if(busyDue.has(id))return;
+  busyDue.add(id);
+  try{
+  if(s!=='paid')return await updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:''}).then(()=>{duesPatchLocal(id,s);pushNotify('due_review',id);arrTouch()});
   const d0=S.dues.find(x=>x.id===id)||{},now=Date.now();
   // سجل التأكيد: من أكّد، ومتى، وبأي طريقة (نقدًا أو بعد مراجعة إيصال)
-  return updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash'}).then(()=>{duesPatchLocal(id,s);syncPush('due_paid',id);pushNotify('due_review',id);arrTouch()});
+  return await updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash'}).then(()=>{duesPatchLocal(id,s);syncPush('due_paid',id);pushNotify('due_review',id);arrTouch()});
+  }finally{busyDue.delete(id)}
 });
 window.confirmCashDue=id=>{
   if(superadmin){
