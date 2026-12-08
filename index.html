@@ -1759,7 +1759,15 @@ window.fundRefresh=async silent=>{
     // السوبر أدمن بيحسبها من المصروفات المعتمدة مباشرة.
     const exp=superadmin
       ?(+((await getAggregateFromServer(query(collection(db,'expenses'),where('status','==','approved')),{total:sum('amount')})).data().total)||0)
-      :(await (async()=>{try{const _d=await getDoc(doc(db,'settings','cashSummary'));return +((_d.data()||{}).approvedExpenses)||0}catch(e){return +((S.cashSummary||{}).approvedExpenses)||0}})());
+      :(await (async()=>{
+          // أمين الصندوق: بيحسب المعتمد من المصروفات اللي هو أنشأها (كل المصروفات بيدخلها هو)،
+          // ولو الاستعلام اترفض لأي سبب بيرجع للملخص المحفوظ.
+          try{
+            const sn=await getDocs(query(collection(db,'expenses'),where('createdBy','==',auth.currentUser.uid),where('status','==','approved')));
+            let t=0;sn.forEach(d=>{t+=(+d.data().amount||0)});return t;
+          }
+          catch(e){try{const _d=await getDoc(doc(db,'settings','cashSummary'));return +((_d.data()||{}).approvedExpenses)||0}catch(e2){return +((S.cashSummary||{}).approvedExpenses)||0}}
+        })());
     const inc=+i.data().total||0;
     await setDoc(doc(db,'settings','cashSummary'),{paidDues:inc,approvedExpenses:exp,balance:inc-exp,unitCount:UNITS.length,updatedAt:Date.now()},{merge:true});
     if(!silent)alert('تم تحديث أرقام الصندوق الظاهرة لكل السكان.');
