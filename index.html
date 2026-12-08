@@ -589,8 +589,9 @@ async function cashExpLoad(force){
       getAggregateFromServer(query(collection(db,'expenses'),where('status','==','rejected')),{n:count()})
     ]);
     S.cashExpAgg={approved:{n:+aggs[0].data().n||0,total:+aggs[0].data().total||0},pending:{n:+aggs[1].data().n||0,total:+aggs[1].data().total||0},rejected:{n:+aggs[2].data().n||0}};
-    const sn=await getDocs(query(collection(db,'expenses'),where('status','==','approved'),orderBy('spentAt','desc'),limit(20)));
-    S.cashExpPage=sn.docs.map(d=>({id:d.id,...d.data()}));
+    try{const sn=await getDocs(query(collection(db,'expenses'),where('status','==','approved'),orderBy('spentAt','desc'),limit(20)));
+    S.cashExpPage=sn.docs.map(d=>({id:d.id,...d.data()}));}
+    catch(e2){S.cashExpPage=[];console.warn('cash exp page',e2&&(e2.code||e2.message))}
   }catch(e){console.warn('cash exp',e&&(e.code||e.message));S.cashExpAgg=null;S.cashExpPage=null;sub('expenses',c('expenses'))}
   finally{cashExpLoading=false;draw()}
 }
