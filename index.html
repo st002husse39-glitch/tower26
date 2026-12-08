@@ -592,7 +592,7 @@ async function cashExpLoad(force){
     try{const sn=await getDocs(query(collection(db,'expenses'),where('status','==','approved'),orderBy('spentAt','desc'),limit(20)));
     S.cashExpPage=sn.docs.map(d=>({id:d.id,...d.data()}));}
     catch(e2){S.cashExpPage=[];console.warn('cash exp page',e2&&(e2.code||e2.message))}
-  }catch(e){console.warn('cash exp',e&&(e.code||e.message));S.cashExpAgg=null;S.cashExpPage=null;sub('expenses',c('expenses'))}
+  }catch(e){console.warn('cash exp',e&&(e.code||e.message));S.cashExpAgg=null;S.cashExpPage=null;sub('expenses',collection(db,'expenses'))}
   finally{cashExpLoading=false;draw()}
 }
 window.cashReportLoad=async()=>{
@@ -631,7 +631,7 @@ function startData(){
     else sub('myPollFeedback',query(c('pollFeedback'),where('uid','==',auth.currentUser.uid)));
   }else if(tab==='exp'&&admin){
     subExpenses();expAggLoad();if(superadmin)expLoadPending()
-  }else if(tab==='cash'&&superadmin){
+  }else if(tab==='cash'){
     cashLoad();cashExpLoad();
   }else if(tab==='res'&&admin){
     subResidents();
