@@ -176,6 +176,8 @@ const $=s=>document.querySelector(s),root=$('#app');
 const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const money=n=>Number(n||0).toLocaleString('ar-EG');
 const money2=n=>Number(n||0).toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2});
+const isDel=v=>!!v&&(v.deleted===true||v.status==='deleted');
+const DEL_PATCH=()=>({deleted:true,deletedAt:Date.now(),updatedAt:Date.now(),status:'deleted'});
 const dateValue=v=>typeof v==='number'||(typeof v==='string'&&/^\d{4}-\d\d-\d\dT/.test(v))?new Date(v).toLocaleDateString('ar-EG'):(v||'');
 const timestampValue=v=>typeof v==='number'?v:(Date.parse(v)||0);
 const uidg=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
@@ -400,7 +402,7 @@ async function cleanupOldReceipts(uid,profile){
       const snap=await getDocs(query(collection(db,name),where(dateField,'>=',1),where(dateField,'<=',cutoff)));
       const changes=snap.docs.flatMap(d=>{
         const data=d.data();
-        if(typeof data[dateField]!=='number')return [];
+        if(isDel(data))return [];if(typeof data[dateField]!=='number')return [];
         const patch={[dateField]:new Date(data[dateField]).toISOString()};
         const accepted=name==='orders'?(data.status==='paid'||data.status==='done'):name==='expenses'?data.status==='approved':data.status==='paid';
         if(accepted&&typeof data.receipt==='string'&&data.receipt.startsWith('data:image/'))patch.receipt='';
@@ -440,13 +442,13 @@ function subDues(scope){
   Object.keys(duesStops).forEach(k=>{duesStops[k]();delete duesStops[k];loadedFeeds.delete(k)});
   loadedFeeds.add(key);ready.dues=0;S.dues=[];
   const q=scope==='all'?collection(db,'dues'):query(collection(db,'dues'),where('month','==',scope));
-  const stop=onSnapshot(q,{includeMetadataChanges:true},s=>{S.dues=s.docs.map(d=>({id:d.id,...d.data(),_pw:!!(d.metadata&&d.metadata.hasPendingWrites)}));ready.dues=1;draw()},e=>{loadedFeeds.delete(key);delete duesStops[key];console.warn('dues',e.code)});
+  const stop=onSnapshot(q,{includeMetadataChanges:true},s=>{S.dues=s.docs.filter(d=>!isDel(d.data())).map(d=>({id:d.id,...d.data(),_pw:!!(d.metadata&&d.metadata.hasPendingWrites)}));ready.dues=1;draw()},e=>{loadedFeeds.delete(key);delete duesStops[key];console.warn('dues',e.code)});
   duesStops[key]=stop;feedUnsubs.push(stop);
 }
 async function duesOfMonth(m){
   if(loadedFeeds.has('dues:all')||loadedFeeds.has('dues:'+m))return S.dues.filter(x=>x.month===m);
   const snap=await getDocs(query(collection(db,'dues'),where('month','==',m)));
-  return snap.docs.map(d=>({id:d.id,...d.data()}));
+  return snap.docs.filter(d=>!isDel(d.data())).map(d=>({id:d.id,...d.data()}));
 }
 function watchDoc(key,ref){
   if(loadedFeeds.has(key))return;
@@ -562,7 +564,7 @@ window.duesLoadRows=async()=>{
   const scope=duesScope();
   try{
     const snap=await getDocs(scope==='all'?collection(db,'dues'):query(collection(db,'dues'),where('month','==',scope)));
-    S.dues=snap.docs.map(d=>({id:d.id,...d.data()}));
+    S.dues=snap.docs.filter(d=>!isDel(d.data())).map(d=>({id:d.id,...d.data()}));
     S.duesRowsScope=scope;ready.dues=1;
     try{const cur=new Set(JSON.parse(localStorage.getItem('t26duesMonths')||'[]')||[]);S.dues.forEach(x=>{if(x&&x.month)cur.add(x.month)});localStorage.setItem('t26duesMonths',JSON.stringify([...cur].sort().slice(-48)))}catch(e){}
     draw();
@@ -584,7 +586,7 @@ async function cashLoad(force){
 window.cashReportLoad=async()=>{
   try{
     const snap=await getDocs(query(collection(db,'dues'),where('month','==',cashReportMonth)));
-    S.cashReportRows=snap.docs.map(d=>({id:d.id,...d.data()}));
+    S.cashReportRows=snap.docs.filter(d=>!isDel(d.data())).map(d=>({id:d.id,...d.data()}));
     S.cashReportMonthLoaded=cashReportMonth;draw();
   }catch(e){console.warn('cash report',e.code||e.message);if(S.dues.length){S.cashReportMonthLoaded=cashReportMonth;draw()}else err(e)}
 };
@@ -604,7 +606,7 @@ function startData(){
       sub('duesPending',query(c('dues'),where('status','==','pending')),x=>{if(x.type!=='removed')notify('🧾 إيصال جديد',ulabel(x.doc.data().unit))});
       subResidents();
     }else{
-      sub('dues',query(c('dues'),where('unit','==',me.unit)),x=>{if(x.type==='modified'){const d=x.doc.data();notify('رسوم '+d.month,ST[d.status][0])}});
+      sub('dues',query(c('dues'),where('unit','==',me.unit)),x=>{if(x.type==='modified'){const d=x.doc.data();if(isDel(d))return;notify('رسوم '+d.month,ST[d.status][0])}});
       syncPjSubscription();
     }
   }else if(tab==='req'){
@@ -790,7 +792,7 @@ window.pick=id=>{pid=id;const f=$('#f');f.value='';f.onchange=()=>f.files[0]&&up
 function upload(file){
   const im=new Image();im.onload=()=>{
     const r=shrinkImage(im,900,.6,120000);if(r.length>800000)return alert('الصورة كبيرة، جرّب صورة أخرى');
-    const did=pid;wr(async()=>{if(await tracked({k:'due',id:did},()=>updateDoc(doc(db,'dues',did),{status:'pending',receipt:r,note:''}))){arrTouch();pushNotify('due_paid',did);alert('تم رفع الإيصال وسيُراجع قريبًا')}})};
+    const did=pid;wr(async()=>{if(await tracked({k:'due',id:did},()=>updateDoc(doc(db,'dues',did),{status:'pending',receipt:r,note:'',updatedAt:Date.now()}))){arrTouch();pushNotify('due_paid',did);alert('تم رفع الإيصال وسيُراجع قريبًا')}})};
   im.src=URL.createObjectURL(file);
 }
 function vDuesA(){
@@ -907,7 +909,7 @@ window.duesSeedMonths=async()=>{
   if(!superadmin)return alert('ليس لديك صلاحية');
   try{
     const snap=await getDocs(collection(db,'dues'));
-    const set=new Set();snap.docs.forEach(d=>{const m=d.data().month;if(m)set.add(m)});
+    const set=new Set();snap.docs.forEach(d=>{const v=d.data();if(isDel(v))return;const m=v.month;if(m)set.add(m)});
     const arr=[...set].sort();
     await duesMonthsWrite(arr);
     alert('تم تحديث قائمة الشهور: '+arr.join('، '));
@@ -950,10 +952,10 @@ window.setD=(id,s)=>wrOk(async()=>{
   if(busyDue.has(id))return;
   busyDue.add(id);
   try{
-  if(s!=='paid')return await updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:''}).then(()=>{duesPatchLocal(id,s);pushNotify('due_review',id);arrTouch()});
+  if(s!=='paid')return await updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:'',updatedAt:Date.now()}).then(()=>{duesPatchLocal(id,s);pushNotify('due_review',id);arrTouch()});
   const d0=S.dues.find(x=>x.id===id)||{},now=Date.now();
   // سجل التأكيد: من أكّد، ومتى، وبأي طريقة (نقدًا أو بعد مراجعة إيصال)
-  return await updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash'}).then(()=>{duesPatchLocal(id,s);syncPush('due_paid',id);pushNotify('due_review',id);arrTouch()});
+  return await updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash',updatedAt:now}).then(()=>{duesPatchLocal(id,s);syncPush('due_paid',id);pushNotify('due_review',id);arrTouch()});
   }finally{busyDue.delete(id)}
 });
 window.confirmCashDue=id=>{
@@ -1013,7 +1015,8 @@ window.confirmRejectReceipt=id=>{
       {
         status:'unpaid',
         receipt:'',
-        note:''
+        note:'',
+        updatedAt:Date.now()
       }
     );
     if(!await serverAckWrites()){alert('لم يتأكد حفظ رفض الإيصال على السيرفر، فلم يُعتبر الرفض تامًا. راجع الحالة بعد عودة الإنترنت.');return}
@@ -1091,7 +1094,7 @@ window.confirmDuesReset=id=>{
 
   wr(async()=>{
     const b=writeBatch(db);
-    b.update(doc(db,'dues',id),{status:'pending',paidAt:null});
+    b.update(doc(db,'dues',id),{status:'pending',paidAt:null,updatedAt:Date.now()});
     b.set(doc(collection(db,'auditLog')),auditEntry('due_reset','due',id,ulabel(d.unit)+' · '+d.month+' · '+d.amount+' جنيه'));
     await b.commit();
     arrTouch();
@@ -2003,7 +2006,7 @@ function subExpenses(){
   expRuns.forEach((r,idx)=>{
     try{
       r.stop=onSnapshot(expRunQuery(r,20),{includeMetadataChanges:true},s=>{
-        r.docs=s.docs.map(dd=>({id:dd.id,...dd.data(),_pw:!!(dd.metadata&&dd.metadata.hasPendingWrites)}));
+        r.docs=s.docs.filter(dd=>!isDel(dd.data())).map(dd=>({id:dd.id,...dd.data(),_pw:!!(dd.metadata&&dd.metadata.hasPendingWrites)}));
         r.hasMore=s.size>=20;
         if(!r.cursor)r.cursor=s.docs[s.docs.length-1]||null;
         r.docs.forEach(d=>{const m=String(d.spentAt||'').slice(0,7);if(/^\d{4}-\d{2}$/.test(m)&&!(m in expMonthCache))expMonthCache[m]=1});
@@ -2026,7 +2029,7 @@ async function expAggLoad(force){
   try{
     let n=0,total=0,an=0,at=0,afail=0;
     for(const r of expRuns){
-      const s=await getAggregateFromServer(query(collection(db,'expenses'),...expParts(r)),{n:count(),total:sum('amount')});
+      const s=await getAggregateFromServer(query(collection(db,'expenses'),...expParts(r),where('status','in',['pending','approved','rejected'])),{n:count(),total:sum('amount')});
       n+=+s.data().n||0;total+=+s.data().total||0;
       try{
         const a=await getAggregateFromServer(query(collection(db,'expenses'),...expParts(r),where('status','==','approved')),{n:count(),total:sum('amount')});
@@ -2189,7 +2192,7 @@ window.reviewExpense=async(id,status)=>{
   if(note===null)return;
   const file=status==='approved'?document.getElementById('exReviewReceipt-'+id)?.files[0]:null;
   wr(async()=>{
-    const data={status:status,reviewedBy:auth.currentUser.uid,reviewedByName:actorInfo().actorName,reviewedAt:Date.now(),reviewNote:note.trim()};
+    const data={status:status,reviewedBy:auth.currentUser.uid,reviewedByName:actorInfo().actorName,reviewedAt:Date.now(),reviewNote:note.trim(),updatedAt:Date.now()};
     if(status==='rejected')data.receipt='';
     if(file)data.receipt=await readExpenseReceipt(file);
     const b=writeBatch(db);
@@ -2225,7 +2228,8 @@ window.resetExpenseToPending=id=>{
       reviewedBy:'',
       reviewedByName:'',
       reviewedAt:0,
-      reviewNote:'تم إرجاع المصروف للمراجعة بواسطة '+(actorInfo().actorName||'—')
+      reviewNote:'تم إرجاع المصروف للمراجعة بواسطة '+(actorInfo().actorName||'—'),
+      updatedAt:Date.now()
     });
     b.set(doc(collection(db,'auditLog')),auditEntry('expense_reset','expense',id,(x.title||'مصروف')+' · '+(x.amount||0)+' جنيه · كان: '+(x.status==='approved'?'معتمد':'مرفوض')));
     if(x.status==='approved')b.set(doc(db,'settings','cashSummary'),{
@@ -2246,15 +2250,15 @@ window.deleteRejectedExpense=id=>{
     return alert('لا يمكن حذف إلا المصروفات المرفوضة');
   }
   const ok=confirm(
-    'تحذير: سيتم حذف هذا المصروف المرفوض نهائيًا.'+
+    'تحذير: سيتم إخفاء هذا المصروف المرفوض من كل الشاشات والتقارير، مع الاحتفاظ بسجله.'+
     '\n\nالبيان: '+(x.title||'مصروف')+
     '\nالقيمة: '+(x.amount||0)+' جنيه'+
-    '\n\nلا يمكن التراجع عن الحذف. هل تريد المتابعة؟'
+    '\n\nيمكن استرجاعه لاحقًا من قاعدة البيانات. هل تريد المتابعة؟'
   );
   if(!ok)return;
   wr(async()=>{
-    await deleteDoc(doc(db,'expenses',id));
-    alert('تم حذف المصروف المرفوض نهائيًا.');
+    await updateDoc(doc(db,'expenses',id),DEL_PATCH());
+    alert('تم إخفاء المصروف المرفوض.');
     draw();
   });
 };
@@ -2265,7 +2269,7 @@ window.addExpense=()=>{
   if(!(amount>0))return alert('أدخل قيمة صحيحة للمصروف');
   if(!spentAt)return alert('حدد تاريخ المصروف');
   wr(async()=>{
-    const data={title:title,amount:amount,description:description,spentAt:spentAt,status:'pending',createdBy:auth.currentUser.uid,createdAt:Date.now()};
+    const data={title:title,amount:amount,description:description,spentAt:spentAt,status:'pending',createdBy:auth.currentUser.uid,createdAt:Date.now(),updatedAt:Date.now(),deleted:false};
     if(file)data.receipt=await readExpenseReceipt(file);
     const eid=uidg();
     await setDoc(doc(db,'expenses',eid),data);
@@ -2382,7 +2386,9 @@ window.genDues=()=>{
             status:'unpaid',
             batchId,
             batchType:type,
-            createdAt
+            createdAt,
+            updatedAt:Date.now(),
+            deleted:false
           }
         );
 
@@ -2490,7 +2496,7 @@ window.deleteDuesBatch=async()=>{
     batch.month+
     ' بمبلغ '+
     batch.amount+
-    ' جنيه نهائيًا. هل أنت متأكد؟'
+    ' جنيه، وسيتم إخفاؤها مع الاحتفاظ بسجلها. هل أنت متأكد؟'
   );
 
   if(!ok)return;
@@ -2499,7 +2505,7 @@ window.deleteDuesBatch=async()=>{
     const b=writeBatch(db);
 
     batch.rows.forEach(x=>{
-      b.delete(doc(db,'dues',x.id));
+      b.update(doc(db,'dues',x.id),DEL_PATCH());
     });
 
     await b.commit();
@@ -2511,7 +2517,7 @@ window.deleteDuesBatch=async()=>{
     }catch(e){console.warn('months remove',e&&e.code)}
 
     alert(
-      'تم حذف دفعة الرسوم بنجاح'
+      'تم إخفاء دفعة الرسوم، مع الاحتفاظ بسجلها في قاعدة البيانات.'
     );
   });
 };
@@ -2739,7 +2745,7 @@ async function repRowsFetch(more){
     let parts=rp.v==='sum'?[where('month','==',rp.m)]:rp.v==='ann'?[where('unit','==',rp.u)]:[where('status','in',['pending','unpaid'])];
     if(more&&repRowsCursor)parts=parts.concat([startAfter(repRowsCursor)]);
     const snap=await getDocs(query(collection(db,'dues'),...parts,limit(REP_PAGE)));
-    const add=snap.docs.map(d=>({id:d.id,...d.data()}));
+    const add=snap.docs.filter(d=>!isDel(d.data())).map(d=>({id:d.id,...d.data()}));
     repRows=more?repRows.concat(add):add;
     repRowsCursor=snap.docs.length?snap.docs[snap.docs.length-1]:repRowsCursor;
     repRowsDone=snap.docs.length<REP_PAGE;repErr='';
@@ -2755,7 +2761,7 @@ function arrGroup(rows){
 }
 async function arrAgg(){
   try{
-    const c=await getAggregateFromServer(query(collection(db,'dues'),where('status','!=','paid')),{n:count()});
+    const c=await getAggregateFromServer(query(collection(db,'dues'),where('status','in',['pending','unpaid'])),{n:count()});
     const u=await getAggregateFromServer(query(collection(db,'dues'),where('status','==','unpaid')),{t:sum('amount')});
     const q=await getAggregateFromServer(query(collection(db,'dues'),where('status','==','pending')),{t:sum('amount')});
     return {n:+c.data().n||0,o:+u.data().t||0,p:+q.data().t||0};
@@ -2787,7 +2793,7 @@ async function arrFetch(){
         arrG=g;arrRows=null;arrKey='arr';arrErr='';return;
       }
     }
-    const snap=await getDocs(query(collection(db,'dues'),where('status','!=','paid')));
+    const snap=await getDocs(query(collection(db,'dues'),where('status','in',['pending','unpaid'])));
     arrRows=snap.docs.map(d=>({id:d.id,...d.data()}));
     arrG=arrGroup(arrRows).g;
     arrKey='arr';arrErr='';
