@@ -326,10 +326,10 @@ function pendBar(){
 function pendWrite(a){localStorage.setItem(pendKey(),JSON.stringify(a));pendBar()}
 async function tracked(desc,f){
   if(!navigator.onLine){alert('لا يوجد إنترنت الآن، لم يتم إرسال العملية. حاول مرة أخرى بعد عودة الاتصال.');return false}
-  const id=uidg();pendWrite([...pendRead(),{id,ts:Date.now(),...desc}]);
+  const qid=uidg();pendWrite([...pendRead(),{ts:Date.now(),...desc,qid}]);
   const timer=setTimeout(()=>alert('الإرسال لم يكتمل بعد بسبب ضعف الإنترنت. لا تغلق التطبيق حتى تظهر رسالة التأكيد.'),10000);
   try{await f();return true}
-  finally{clearTimeout(timer);pendWrite(pendRead().filter(x=>x.id!==id))}
+  finally{clearTimeout(timer);pendWrite(pendRead().filter(x=>x.qid!==qid))}
 }
 let pendResumedFor='';
 async function resumePending(){
@@ -346,7 +346,7 @@ async function resumePending(){
       else{const s=await getDocFromServer(doc(db,o.k==='due'?'dues':'orders',o.id));const st=s.exists()?s.data().status:'';if(!(o.k==='due'?['pending','paid'].includes(st):['pending','paid','done'].includes(st)))bad.push(o)}
     }catch(e){bad.push(o)}
   }
-  pendWrite(pendRead().filter(x=>!ops.some(o=>o.id===x.id)));
+  pendWrite(pendRead().filter(x=>!ops.some(o=>o.qid===x.qid)));
   pendBar();
   alert(bad.length?'بعض العمليات المعلّقة لم يقبلها الخادم ولم تتم (مثلًا انتهى التصويت أو تمت معالجة الرسم). راجع حالتها وأعدها إن لزم.':'تم إرسال العمليات المعلّقة بنجاح.');
 }
