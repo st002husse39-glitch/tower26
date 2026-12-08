@@ -160,7 +160,7 @@ html.t26introOn,html.t26introOn body{background:#000!important}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword,updatePassword,EmailAuthProvider,reauthenticateWithCredential} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,orderBy,limit,startAfter,arrayUnion,increment,Timestamp,initializeFirestore,persistentLocalCache,persistentMultipleTabManager,terminate,clearIndexedDbPersistence,waitForPendingWrites,getDocFromServer,arrayRemove,deleteField,getAggregateFromServer,count,sum} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,deleteDoc,getDoc,getDocs,writeBatch,query,where,orderBy,limit,startAfter,arrayUnion,increment,Timestamp,initializeFirestore,persistentLocalCache,persistentMultipleTabManager,terminate,clearIndexedDbPersistence,waitForPendingWrites,getDocFromServer,arrayRemove,deleteField,getAggregateFromServer,count,sum,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {getMessaging,getToken,onMessage} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
 const CFG={apiKey:"AIzaSyAR1WLDgsyxZmClQhXwWzyhk-YJDQvCV3Q",authDomain:"safwa-towers-b26.firebaseapp.com",projectId:"safwa-towers-b26",storageBucket:"safwa-towers-b26.firebasestorage.app",messagingSenderId:"39177856586",appId:"1:39177856586:web:40a41d72bc0947caa128b3"};
@@ -177,7 +177,7 @@ const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const money=n=>Number(n||0).toLocaleString('ar-EG');
 const money2=n=>Number(n||0).toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2});
 const isDel=v=>!!v&&(v.deleted===true||v.status==='deleted');
-const DEL_PATCH=()=>({deleted:true,deletedAt:Date.now(),updatedAt:Date.now(),status:'deleted'});
+const DEL_PATCH=()=>({deleted:true,deletedAt:Date.now(),updatedAt:serverTimestamp(),status:'deleted'});
 const dateValue=v=>typeof v==='number'||(typeof v==='string'&&/^\d{4}-\d\d-\d\dT/.test(v))?new Date(v).toLocaleDateString('ar-EG'):(v||'');
 const timestampValue=v=>typeof v==='number'?v:(Date.parse(v)||0);
 const uidg=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
@@ -792,7 +792,7 @@ window.pick=id=>{pid=id;const f=$('#f');f.value='';f.onchange=()=>f.files[0]&&up
 function upload(file){
   const im=new Image();im.onload=()=>{
     const r=shrinkImage(im,900,.6,120000);if(r.length>800000)return alert('الصورة كبيرة، جرّب صورة أخرى');
-    const did=pid;wr(async()=>{if(await tracked({k:'due',id:did},()=>updateDoc(doc(db,'dues',did),{status:'pending',receipt:r,note:'',updatedAt:Date.now()}))){arrTouch();pushNotify('due_paid',did);alert('تم رفع الإيصال وسيُراجع قريبًا')}})};
+    const did=pid;wr(async()=>{if(await tracked({k:'due',id:did},()=>updateDoc(doc(db,'dues',did),{status:'pending',receipt:r,note:'',updatedAt:serverTimestamp()}))){arrTouch();pushNotify('due_paid',did);alert('تم رفع الإيصال وسيُراجع قريبًا')}})};
   im.src=URL.createObjectURL(file);
 }
 function vDuesA(){
@@ -952,10 +952,10 @@ window.setD=(id,s)=>wrOk(async()=>{
   if(busyDue.has(id))return;
   busyDue.add(id);
   try{
-  if(s!=='paid')return await updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:'',updatedAt:Date.now()}).then(()=>{duesPatchLocal(id,s);pushNotify('due_review',id);arrTouch()});
+  if(s!=='paid')return await updateDoc(doc(db,'dues',id),{status:s,receipt:'',note:'',updatedAt:serverTimestamp()}).then(()=>{duesPatchLocal(id,s);pushNotify('due_review',id);arrTouch()});
   const d0=S.dues.find(x=>x.id===id)||{},now=Date.now();
   // سجل التأكيد: من أكّد، ومتى، وبأي طريقة (نقدًا أو بعد مراجعة إيصال)
-  return await updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash',updatedAt:now}).then(()=>{duesPatchLocal(id,s);syncPush('due_paid',id);pushNotify('due_review',id);arrTouch()});
+  return await updateDoc(doc(db,'dues',id),{status:s,paidAt:now,confirmedBy:auth.currentUser.uid,confirmedByName:String((me&&me.name)||'').slice(0,100),confirmedAt:now,confirmMethod:d0.receipt?'receipt':'cash',updatedAt:serverTimestamp()}).then(()=>{duesPatchLocal(id,s);syncPush('due_paid',id);pushNotify('due_review',id);arrTouch()});
   }finally{busyDue.delete(id)}
 });
 window.confirmCashDue=id=>{
@@ -1016,7 +1016,7 @@ window.confirmRejectReceipt=id=>{
         status:'unpaid',
         receipt:'',
         note:'',
-        updatedAt:Date.now()
+        updatedAt:serverTimestamp()
       }
     );
     if(!await serverAckWrites()){alert('لم يتأكد حفظ رفض الإيصال على السيرفر، فلم يُعتبر الرفض تامًا. راجع الحالة بعد عودة الإنترنت.');return}
@@ -1094,7 +1094,7 @@ window.confirmDuesReset=id=>{
 
   wr(async()=>{
     const b=writeBatch(db);
-    b.update(doc(db,'dues',id),{status:'pending',paidAt:null,updatedAt:Date.now()});
+    b.update(doc(db,'dues',id),{status:'pending',paidAt:null,updatedAt:serverTimestamp()});
     b.set(doc(collection(db,'auditLog')),auditEntry('due_reset','due',id,ulabel(d.unit)+' · '+d.month+' · '+d.amount+' جنيه'));
     await b.commit();
     arrTouch();
@@ -2192,7 +2192,7 @@ window.reviewExpense=async(id,status)=>{
   if(note===null)return;
   const file=status==='approved'?document.getElementById('exReviewReceipt-'+id)?.files[0]:null;
   wr(async()=>{
-    const data={status:status,reviewedBy:auth.currentUser.uid,reviewedByName:actorInfo().actorName,reviewedAt:Date.now(),reviewNote:note.trim(),updatedAt:Date.now()};
+    const data={status:status,reviewedBy:auth.currentUser.uid,reviewedByName:actorInfo().actorName,reviewedAt:Date.now(),reviewNote:note.trim(),updatedAt:serverTimestamp()};
     if(status==='rejected')data.receipt='';
     if(file)data.receipt=await readExpenseReceipt(file);
     const b=writeBatch(db);
@@ -2229,7 +2229,7 @@ window.resetExpenseToPending=id=>{
       reviewedByName:'',
       reviewedAt:0,
       reviewNote:'تم إرجاع المصروف للمراجعة بواسطة '+(actorInfo().actorName||'—'),
-      updatedAt:Date.now()
+      updatedAt:serverTimestamp()
     });
     b.set(doc(collection(db,'auditLog')),auditEntry('expense_reset','expense',id,(x.title||'مصروف')+' · '+(x.amount||0)+' جنيه · كان: '+(x.status==='approved'?'معتمد':'مرفوض')));
     if(x.status==='approved')b.set(doc(db,'settings','cashSummary'),{
@@ -2269,7 +2269,7 @@ window.addExpense=()=>{
   if(!(amount>0))return alert('أدخل قيمة صحيحة للمصروف');
   if(!spentAt)return alert('حدد تاريخ المصروف');
   wr(async()=>{
-    const data={title:title,amount:amount,description:description,spentAt:spentAt,status:'pending',createdBy:auth.currentUser.uid,createdAt:Date.now(),updatedAt:Date.now(),deleted:false};
+    const data={title:title,amount:amount,description:description,spentAt:spentAt,status:'pending',createdBy:auth.currentUser.uid,createdAt:Date.now(),updatedAt:serverTimestamp(),deleted:false};
     if(file)data.receipt=await readExpenseReceipt(file);
     const eid=uidg();
     await setDoc(doc(db,'expenses',eid),data);
@@ -2387,7 +2387,7 @@ window.genDues=()=>{
             batchId,
             batchType:type,
             createdAt,
-            updatedAt:Date.now(),
+            updatedAt:serverTimestamp(),
             deleted:false
           }
         );
