@@ -691,9 +691,14 @@ function vHome(){
   const v=document.getElementById('v');
   if(v)v.innerHTML=h;
 }
-window.home=()=>{tab='home';closeOtherTabFeeds('home');draw()};
+let navSeq=0,pendingBack=false,pendingSeq=-1;
+window.home=()=>{navSeq++;tab='home';closeOtherTabFeeds('home');draw()};
+/* زرار الرجوع في الأندرويد: جوه أي قسم يرجّع للشاشة الرئيسية، ومن الرئيسية يشتغل عادي */
+try{if(history.state&&history.state.t26)history.replaceState(null,'')}catch(e){}
+window.addEventListener('popstate',()=>{if(!me)return;if(pendingBack){pendingBack=false;if(navSeq!==pendingSeq)return}if(tab!=='home'){tab='home';closeOtherTabFeeds('home');draw()}});
 function draw(){
   if(!me)return;
+  try{if(tab!=='home'){if(!(history.state&&history.state.t26))history.pushState({t26:1},'')}else if(history.state&&history.state.t26){pendingBack=true;pendingSeq=navSeq;history.back()}}catch(e){}
   startData();
   const nAnn=S.ann.filter(a=>a.ts>seen).length;
   const nBell=S.notifs.filter(a=>a.ts>bellSeen).length;
@@ -719,6 +724,7 @@ window.go=t=>{
     return draw();
   }
 
+  navSeq++;
   if(t!=='exp')expFormOpen=false;
   tab=t;closeOtherTabFeeds(t);
 
