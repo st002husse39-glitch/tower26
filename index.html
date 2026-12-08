@@ -444,15 +444,6 @@ async function duesOfMonth(m){
   const snap=await getDocs(query(collection(db,'dues'),where('month','==',m)));
   return snap.docs.map(d=>({id:d.id,...d.data()}));
 }
-function subLegacyVotes(pollId){
-  const key='lv:'+pollId;
-  if(loadedFeeds.has(key))return;
-  loadedFeeds.add(key);
-  const stop=onSnapshot(query(collection(db,'votes'),where('poll','==',pollId)),s=>{
-    S.legacyVotes=S.legacyVotes.filter(v=>v.poll!==pollId).concat(s.docs.map(d=>({id:d.id,...d.data()})));draw();
-  },e=>{loadedFeeds.delete(key);delete lvStops[pollId];console.warn(key,e.code)});
-  lvStops[pollId]=stop;feedUnsubs.push(stop);
-}
 function watchDoc(key,ref){
   if(loadedFeeds.has(key))return;
   loadedFeeds.add(key);
@@ -617,7 +608,7 @@ function startData(){
     else sub('req',query(c('requests'),where('uid','==',auth.currentUser.uid)),x=>{if(x.type==='modified')notify('🔧 تحديث الطلب',x.doc.data().title+': '+RS[x.doc.data().status])});
   }else if(tab==='vote'){
     sub('polls',c('polls'));sub('votes',query(c('votes'),where('uid','==',auth.currentUser.uid)));
-    S.polls.forEach(p=>{if(p.counts&&typeof p.counts==='object'){if(lvStops[p.id]){lvStops[p.id]();delete lvStops[p.id];loadedFeeds.delete('lv:'+p.id);S.legacyVotes=S.legacyVotes.filter(v=>v.poll!==p.id)}}else subLegacyVotes(p.id)});
+    Object.keys(lvStops).forEach(k=>{try{lvStops[k]()}catch(e){}delete lvStops[k];loadedFeeds.delete('lv:'+k)});S.legacyVotes=[];
     if(superadmin)sub('pollFeedback',c('pollFeedback'));
     else sub('myPollFeedback',query(c('pollFeedback'),where('uid','==',auth.currentUser.uid)));
   }else if(tab==='exp'&&admin){
@@ -1130,16 +1121,15 @@ let voteDrafts={};
 window.setVoteDraft=(id,key,value)=>{voteDrafts[id]=voteDrafts[id]||{};voteDrafts[id][key]=value;if(key==='choice')draw()};
 function vVote(){
   const p=[...S.polls].sort((a,b)=>b.ts-a.ts),u=auth.currentUser.uid;
-  $('#v').innerHTML=(superadmin?`<div class="card"><b>إنشاء تصويت</b><input id="q" placeholder="موضوع التصويت"><input id="o" placeholder="الخيارات مفصولة بفاصلة: موافق، غير موافق"><label class="mu" for="pollEndNew">موعد إغلاق التصويت</label><input id="pollEndNew" type="datetime-local"><button onclick="addPoll()">إنشاء التصويت</button></div>`:'')+(p.map(x=>{
-    const hasC=!!(x.counts&&typeof x.counts==='object'),lv=hasC?[]:S.legacyVotes.filter(v=>v.poll===x.id);
-    const cnt=i=>hasC?(Number(x.counts[String(i)])||0):lv.filter(v=>v.choice===i).length;
+  $('#v').innerHTML=(superadmin?`<div class="card"><b>إنشاء تصويت</b><input id="q" placeholder="موضوع التصويت"><input id="o" placeholder="الخيارات مفصولة بفاصلة: موافق، غير موافق"><label class="mu" for="pollEndNew">موعد إغلاق التصويت</label><input id="pollEndNew" type="datetime-local"><button onclick="addPoll()">إنشاء التصويت</button>${S.polls.some(p=>!(p.counts&&typeof p.counts==='object'))?'<div class="mu">في تصويتات قديمة من غير عدادات — نتائجها هتظهر 0 لحد ما تتجهّز.</div><button class="s" onclick="migratePollCounts()">تجهيز عدادات التصويت</button>':''}</div>`:'')+(p.map(x=>{
+    const cnt=i=>Number((x.counts||{})[String(i)])||0;
     const tot=x.options.reduce((a,_,i)=>a+cnt(i),0),mine=S.votes.find(v=>v.poll===x.id&&v.uid===u),active=pollIsActive(x);
     const myNote=S.myPollFeedback.find(f=>f.poll===x.id),draft=voteDrafts[x.id]||{};
     const selected=draft.choice!==undefined?draft.choice:(mine?String(mine.choice):'');
     const note=draft.note!==undefined?draft.note:(myNote?.note||'');
     const showNote=pollDisagreeIndex(x)>=0&&String(selected)===String(pollDisagreeIndex(x));
     const notes=superadmin?S.pollFeedback.filter(f=>f.poll===x.id&&String(f.note||'').trim()):[];
-    return `<div class="card"><div class="row"><b>${esc(x.q)}</b>${superadmin?`<span><button class="s" onclick="togP('${x.id}')">${x.open?'إغلاق يدوي':'إعادة فتح'}</button><button class="d" onclick="del('polls','${x.id}')">✕</button></span>`:''}</div><div class="mu">موعد الإغلاق: ${esc(pollEndLabel(x))}${x.open&&pollEndMs(x)!==null&&Date.now()>=pollEndMs(x)?' · انتهى الوقت':''}</div>${x.options.map((o,i)=>{const n=cnt(i),pc=tot?Math.round(n*100/tot):0;return `<div style="margin:8px 0"><div class="row"><span>${esc(o)} ${mine&&mine.choice===i?'✓':''}</span><span class="mu">${n} (${pc}%)</span></div><div class="bar"><i style="width:${pc}%"></i></div></div>`}).join('')}${!superadmin&&active?`<div class="card"><label class="mu" for="voteChoice-${x.id}">${mine?'يمكنك تعديل اختيارك حتى إغلاق التصويت':'اختر تصويتك'}</label><select id="voteChoice-${x.id}" onchange="setVoteDraft('${x.id}','choice',this.value)"><option value="">اختر أحد الخيارات</option>${x.options.map((o,i)=>`<option value="${i}" ${String(selected)===String(i)?'selected':''}>${esc(o)}</option>`).join('')}</select>${showNote?`<label class="mu" for="voteNote-${x.id}">ملاحظة الاعتراض (اختياري، حتى 10 كلمات)</label><textarea id="voteNote-${x.id}" rows="2" maxlength="200" placeholder="اكتب سبب اعتراضك باختصار" oninput="setVoteDraft('${x.id}','note',this.value);updatePollNoteCount('${x.id}')">${esc(note)}</textarea><div id="voteNoteCount-${x.id}" class="mu">${pollWordCount(note)} / 10 كلمات</div>`:''}<button class="s" onclick="vote('${x.id}')">${mine?'حفظ التعديل':'إرسال التصويت'}</button></div>`:''}<div class="mu">${active?'مفتوح للتصويت':x.open?'انتهى الموعد':'مغلق يدويًا'} · ${tot} صوت${mine?(mine._pw?' · ⏳ لم يُرسل بعد':' · تم تسجيل تصويتك'):''}</div>${superadmin?`<div class="card"><label class="mu" for="pollEnd-${x.id}">تعديل موعد الإغلاق</label><input id="pollEnd-${x.id}" type="datetime-local" value="${pollEndInput(x)}"><button class="s" onclick="savePollEnd('${x.id}')">حفظ موعد الإغلاق</button><b>ملاحظات السكان (${notes.length})</b>${notes.map(f=>`<div class="card"><b>${esc(ulabel(f.unit))}</b><div>${esc(f.note)}</div></div>`).join('')||'<div class="mu">لا توجد ملاحظات مسجلة</div>'}</div>`:''}</div>`}).join('')||'<div class="mu">لا توجد تصويتات</div>');
+    return `<div class="card"><div class="row"><b>${esc(x.q)}</b>${superadmin?`<span><button class="s" onclick="recountPoll('${x.id}')">إعادة حساب</button><button class="s" onclick="togP('${x.id}')">${x.open?'إغلاق يدوي':'إعادة فتح'}</button><button class="d" onclick="del('polls','${x.id}')">✕</button></span>`:''}</div><div class="mu">موعد الإغلاق: ${esc(pollEndLabel(x))}${x.open&&pollEndMs(x)!==null&&Date.now()>=pollEndMs(x)?' · انتهى الوقت':''}</div>${x.options.map((o,i)=>{const n=cnt(i),pc=tot?Math.round(n*100/tot):0;return `<div style="margin:8px 0"><div class="row"><span>${esc(o)} ${mine&&mine.choice===i?'✓':''}</span><span class="mu">${n} (${pc}%)</span></div><div class="bar"><i style="width:${pc}%"></i></div></div>`}).join('')}${!superadmin&&active?`<div class="card"><label class="mu" for="voteChoice-${x.id}">${mine?'يمكنك تعديل اختيارك حتى إغلاق التصويت':'اختر تصويتك'}</label><select id="voteChoice-${x.id}" onchange="setVoteDraft('${x.id}','choice',this.value)"><option value="">اختر أحد الخيارات</option>${x.options.map((o,i)=>`<option value="${i}" ${String(selected)===String(i)?'selected':''}>${esc(o)}</option>`).join('')}</select>${showNote?`<label class="mu" for="voteNote-${x.id}">ملاحظة الاعتراض (اختياري، حتى 10 كلمات)</label><textarea id="voteNote-${x.id}" rows="2" maxlength="200" placeholder="اكتب سبب اعتراضك باختصار" oninput="setVoteDraft('${x.id}','note',this.value);updatePollNoteCount('${x.id}')">${esc(note)}</textarea><div id="voteNoteCount-${x.id}" class="mu">${pollWordCount(note)} / 10 كلمات</div>`:''}<button class="s" onclick="vote('${x.id}')">${mine?'حفظ التعديل':'إرسال التصويت'}</button></div>`:''}<div class="mu">${active?'مفتوح للتصويت':x.open?'انتهى الموعد':'مغلق يدويًا'} · ${tot} صوت${mine?(mine._pw?' · ⏳ لم يُرسل بعد':' · تم تسجيل تصويتك'):''}</div>${superadmin?`<div class="card"><label class="mu" for="pollEnd-${x.id}">تعديل موعد الإغلاق</label><input id="pollEnd-${x.id}" type="datetime-local" value="${pollEndInput(x)}"><button class="s" onclick="savePollEnd('${x.id}')">حفظ موعد الإغلاق</button><b>ملاحظات السكان (${notes.length})</b>${notes.map(f=>`<div class="card"><b>${esc(ulabel(f.unit))}</b><div>${esc(f.note)}</div></div>`).join('')||'<div class="mu">لا توجد ملاحظات مسجلة</div>'}</div>`:''}</div>`}).join('')||'<div class="mu">لا توجد تصويتات</div>');
 }
 window.updatePollNoteCount=id=>{const el=$('#voteNoteCount-'+id),note=$('#voteNote-'+id)?.value||'';if(el){const count=pollWordCount(note);el.textContent=count+' / 10 كلمات';el.className=count>10?'mu bad':'mu'}};
 window.addPoll=()=>{
@@ -1157,6 +1147,32 @@ window.savePollEnd=(id)=>{
   return wr(()=>updateDoc(doc(db,'polls',id),{endsAt:Timestamp.fromDate(end)}));
 };
 window.togP=id=>{if(!superadmin)return alert('إدارة التصويت متاحة للسوبر أدمن فقط');const p=S.polls.find(x=>x.id===id);if(p)wr(()=>updateDoc(doc(db,'polls',id),{open:!p.open}))};
+async function pollCountsFromVotes(pollId){
+  const sn=await getDocs(query(collection(db,'votes'),where('poll','==',pollId)));
+  const counts={};
+  sn.forEach(d=>{const c=Number(d.data().choice);if(Number.isInteger(c)&&c>=0)counts[String(c)]=(counts[String(c)]||0)+1});
+  return {counts,n:sn.size};
+}
+window.recountPoll=async id=>{
+  if(!superadmin)return alert('إعادة حساب النتائج متاحة للسوبر أدمن فقط');
+  try{
+    const r=await pollCountsFromVotes(id);
+    await updateDoc(doc(db,'polls',id),{counts:r.counts,countsAt:Date.now()});
+    alert('تمت إعادة حساب نتائج التصويت من '+r.n+' صوت مسجّل.');
+  }catch(e){alert('تعذر إعادة الحساب: '+((e&&(e.code||e.message))||'خطأ'))}
+};
+window.migratePollCounts=async()=>{
+  if(!superadmin)return alert('تجهيز العدادات متاح للسوبر أدمن فقط');
+  const need=S.polls.filter(p=>!(p.counts&&typeof p.counts==='object'));
+  if(!need.length)return alert('كل التصويتات عندها عدادات بالفعل.');
+  if(!confirm('هيتم تجهيز عدادات '+need.length+' تصويت من الأصوات المسجّلة. متابعة؟'))return;
+  let ok=0,fail=0,reads=0;
+  for(const p of need){
+    try{const r=await pollCountsFromVotes(p.id);reads+=r.n;await updateDoc(doc(db,'polls',p.id),{counts:r.counts,countsAt:Date.now()});ok++}
+    catch(e){fail++}
+  }
+  alert('تم تجهيز '+ok+' تصويت'+(fail?' وفشل '+fail:'')+' — اتقرأ '+reads+' صوت مرة واحدة.');
+};
 window.vote=async(pollId)=>{
   if(!ready.polls||!ready.votes||!ready.myPollFeedback)return alert('جارٍ تحميل بيانات التصويت؛ حاول بعد لحظة');
   const poll=S.polls.find(x=>x.id===pollId),draft=voteDrafts[pollId]||{},mine=S.votes.find(v=>v.poll===pollId&&v.uid===auth.currentUser.uid);
@@ -1168,7 +1184,7 @@ window.vote=async(pollId)=>{
   const uid=auth.currentUser.uid,voteRef=doc(db,'votes',pollId+'_'+uid),feedbackRef=doc(db,'pollFeedback',pollId+'_'+uid),batch=writeBatch(db);
   const voteData={poll:pollId,uid,unit:me.unit,choice};
   if(mine)batch.update(voteRef,{choice});else batch.set(voteRef,voteData);
-  if(poll.counts&&typeof poll.counts==='object'){
+  {
     const pollRef=doc(db,'polls',pollId);
     if(!mine)batch.update(pollRef,{['counts.'+choice]:increment(1)});
     else if(mine.choice!==choice)batch.update(pollRef,{['counts.'+choice]:increment(1),['counts.'+mine.choice]:increment(-1)});
