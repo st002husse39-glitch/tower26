@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'index.html')
 OUT = SRC
 ICON = open(os.path.join(HERE, 'v59-icon.b64'), encoding='utf-8').read().strip()
+ICON2 = open(os.path.join(HERE, 'v59-icon-sug.b64'), encoding='utf-8').read().strip()
 
 s = open(SRC, encoding='utf-8').read()
 orig_len = len(s)
@@ -56,7 +57,7 @@ rep('+"<h2>الإعلانات</h2>"+n+', '+"<h2>الإعلانات</h2>"+n+annMo
 
 JS = r"""
 /* ===== v59 — صوتك مسموع + أرقام تهمك + إعلانات محدودة + رسومي + استئناف ===== */
-HM_IMG.srv="data:image/webp;base64,__ICON__";
+HM_IMG.srv="data:image/webp;base64,__ICON__";HM_IMG.sug="data:image/webp;base64,__ICON2__";
 
 const SG_PAGE=15, AN_PAGE=20, RESUME_STALE_MS=180000;
 const SG_KIND={idea:"اقتراح",complaint:"شكوى",question:"استفسار"};
@@ -293,7 +294,7 @@ document.addEventListener("visibilitychange",()=>{
 });
 """
 
-JS = JS.replace('__ICON__', ICON)
+JS = JS.replace('__ICON__', ICON).replace('__ICON2__', ICON2)
 
 i = s.find('<script type="module">')
 j = s.find('</script>', i)
