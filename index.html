@@ -56,6 +56,12 @@ async function sugLoad(more){
     const q=(more&&sgState.cursor)?query(...base,startAfter(sgState.cursor)):query(...base);
     const snap=await getDocs(q);
     const rows=snap.docs.map(d=>({id:d.id,...d.data()}));
+    if(admin&&rows.length){
+      const lo=rows[rows.length-1].ts,hi=rows[0].ts;
+      const ps=await getDocs(query(collection(db,"suggestionsPrivate"),where("ts",">=",lo),where("ts","<=",hi)));
+      const pm={};ps.docs.forEach(d=>{pm[d.id]=d.data()});
+      rows.forEach(r=>{const p=pm[r.id];if(p){r.unit=p.unit;r.name=p.name}});
+    }
     sgState.rows=more?sgState.rows.concat(rows):rows;
     sgState.cursor=snap.docs.length?snap.docs[snap.docs.length-1]:null;
     sgState.done=snap.docs.length<SG_PAGE;
@@ -115,9 +121,11 @@ window.addSug=()=>{
   if(t.length>300)return alert("الرسالة أطول من 300 حرف");
   const named=!!($("#sugN")&&$("#sugN").checked);
   wr(async()=>{
-    await setDoc(doc(db,"suggestions",uidg()),{
-      uid:auth.currentUser.uid,unit:me.unit,name:named?(me.name||""):"",
-      kind:sgState.kind,text:t,ts:Date.now(),date:today(),
+    const sid=uidg(),now=Date.now();
+    await setDoc(doc(db,"suggestionsPrivate",sid),{uid:auth.currentUser.uid,unit:me.unit,name:named?(me.name||""):"",ts:now});
+    await setDoc(doc(db,"suggestions",sid),{
+      uid:auth.currentUser.uid,
+      kind:sgState.kind,text:t,ts:now,date:today(),
       status:"new",reply:"",replyBy:"",replyAt:0,hidden:!1
     });
     sgState.sent=!0;sgState.loaded=!1;await sugLoad(!1);
