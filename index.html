@@ -112,7 +112,7 @@ function sgCard(r){
   const st=SG_ST[r.status]||SG_ST.new;
   const mine=!!(r.uid&&auth.currentUser&&r.uid===auth.currentUser.uid);
   const kind=SG_KIND[r.kind]||"رسالة";
-  const who=admin?("شقة "+esc(String(r.unit||""))+" · "+(r.name?esc(r.name):"بدون اسم")):(mine?"":"ساكن");
+  const su=String(r.unit||""),up=su.split("-"),unitTxt=(up.length===2&&up[0]!==""&&up[1]!==""&&isFinite(+up[0])&&isFinite(+up[1]))?("شقة "+(10*(+up[0])+(+up[1]))):(su?ulabel(su):"");const who=admin?((unitTxt?unitTxt+" · ":"")+(r.name?esc(r.name):"بدون اسم")):(mine?"":"ساكن");
   const meta=(who?who+" · ":"")+esc(r.date||"");
   const reply=r.reply?`<div class="sg-reply"><b>رد الإدارة</b>${esc(r.reply)}</div>`:"";
   const adm=superadmin?`<div style="margin-top:8px">
