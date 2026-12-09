@@ -90,7 +90,7 @@ function sgCard(r){
   const who=admin?("شقة "+esc(String(r.unit||""))+" · "+(r.name?esc(r.name):"بدون اسم")):(mine?"":"ساكن");
   const meta=(who?who+" · ":"")+esc(r.date||"");
   const reply=r.reply?`<div class="sg-reply"><b>رد الإدارة</b>${esc(r.reply)}</div>`:"";
-  const adm=admin?`<div style="margin-top:8px">
+  const adm=superadmin?`<div style="margin-top:8px">
       <input id="sugR-${r.id}" placeholder="${r.reply?"اكتب رد جديد…":"اكتب الرد…"}">
       <div class="row" style="justify-content:flex-start;gap:6px">
         <button class="s" onclick="sugReply('${r.id}')">رد</button>
@@ -133,12 +133,13 @@ window.addSug=()=>{
 };
 function sgReload(){sgState.loaded=!1;return sugLoad(!1)}
 window.sugReply=(id)=>{
+  if(!superadmin)return;
   const el=$("#sugR-"+id);const v=(el&&el.value||"").trim();
   if(!v)return alert("اكتب الرد الأول");
   wr(()=>updateDoc(doc(db,"suggestions",id),{reply:v,status:"replied",replyBy:(me&&me.name)||"",replyAt:Date.now()}).then(sgReload));
 };
-window.sugDone=(id)=>wr(()=>updateDoc(doc(db,"suggestions",id),{status:"done"}).then(sgReload));
-window.sugHide=(id,h)=>wr(()=>updateDoc(doc(db,"suggestions",id),{hidden:!!h}).then(sgReload));
+window.sugDone=(id)=>{if(!superadmin)return;wr(()=>updateDoc(doc(db,"suggestions",id),{status:"done"}).then(sgReload))};
+window.sugHide=(id,h)=>{if(!superadmin)return;wr(()=>updateDoc(doc(db,"suggestions",id),{hidden:!!h}).then(sgReload))};
 
 /* ---------- أرقام تهمك ---------- */
 function srvEnsure(){if(!svState.loaded&&!svState.busy)srvLoad()}
@@ -154,10 +155,10 @@ async function srvLoad(){
 }
 function svCard(it,i){
   const tel=String(it.p||"").replace(/[^\d+]/g,"");
-  return `<div class="card"><div class="row"><span><b>${esc(it.n||"")}</b><div class="mu">${esc(it.t||"")}</div></span>
+  return `<div class="card"><div class="row"><span><b>${esc(it.t||"")}</b><div class="mu">${esc(it.n||"")}</div></span>
    ${tel?`<a class="sv-call" href="tel:${tel}">📞 اتصال</a>`:`<span class="mu">${esc(it.p||"")}</span>`}</div>
    ${tel?`<div class="mu sv-tel">${esc(it.p||"")}</div>`:""}
-   ${admin?`<div class="row" style="justify-content:flex-start;gap:6px;margin-top:6px"><button class="s" onclick="svEdit(${i})">تعديل</button><button class="s" onclick="svDel(${i})">حذف</button></div>`:""}</div>`;
+   ${superadmin?`<div class="row" style="justify-content:flex-start;gap:6px;margin-top:6px"><button class="s" onclick="svEdit(${i})">تعديل</button><button class="s" onclick="svDel(${i})">حذف</button></div>`:""}</div>`;
 }
 function svFormHTML(){
   const e=svState.edit>=0?svState.items[svState.edit]:null;
@@ -172,16 +173,18 @@ function vSrv(){
   const items=svState.items||[];
   const list=svState.loaded?(items.length?items.map(svCard).join(""):'<div class="mu">لسه مفيش أرقام مضافة.</div>'):'<div class="mu">جارٍ التحميل…</div>';
   const err=svState.err?'<div class="mu">تعذر التحميل، حاول تاني.</div>':"";
-  $("#v").innerHTML='<h2>أرقام تهمك</h2><div class="mu" style="margin-bottom:6px">أرقام الخدمات والصنايعية. اضغط «اتصال» للاتصال على طول.</div>'+(admin?svFormHTML():"")+list+err;
+  $("#v").innerHTML='<h2>أرقام تهمك</h2><div class="mu" style="margin-bottom:6px">أرقام الخدمات والصنايعية. اضغط «اتصال» للاتصال على طول.</div>'+(superadmin?svFormHTML():"")+list+err;
 }
-window.svEdit=(i)=>{svState.edit=i;draw()};
+window.svEdit=(i)=>{if(!superadmin)return;svState.edit=i;draw()};
 window.svCancel=()=>{svState.edit=-1;draw()};
 window.svDel=(i)=>{
+  if(!superadmin)return;
   if(!confirm("حذف الرقم؟"))return;
   const items=(svState.items||[]).slice();items.splice(i,1);
   wr(()=>setDoc(doc(db,"settings","services"),{items:items,updatedAt:Date.now()},{merge:!0}).then(()=>{svState.edit=-1;svState.loaded=!1;return srvLoad()}));
 };
 window.svSave=()=>{
+  if(!superadmin)return;
   const n=($("#svN").value||"").trim(),t=($("#svT").value||"").trim(),p=($("#svP").value||"").trim();
   if(!n||!t||!p)return alert("اكتب الاسم والمهنة والرقم");
   const items=(svState.items||[]).slice();
