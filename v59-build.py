@@ -53,7 +53,8 @@ rep('function closeOtherTabFeeds(e){',
 rep('${payBtnHTML()}', '${payBtnHTML()}${duesAllBtn()}')
 
 # 9) «عرض إعلانات أقدم» under the announcements strip
-rep('+"<h2>الإعلانات</h2>"+n+', '+"<h2>الإعلانات</h2>"+n+annMoreBtn()+')
+rep('+"<h2>الإعلانات</h2>"+n+', '+"<h2>الإعلانات</h2>"+n+')
+rep(':"")}window.addEventListener("popstate"', ':"")+annMoreBtn()}window.addEventListener("popstate"')
 
 JS = r"""
 /* ===== v59 — صوتك مسموع + أرقام تهمك + إعلانات محدودة + رسومي + استئناف ===== */
