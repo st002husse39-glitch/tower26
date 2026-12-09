@@ -29,7 +29,7 @@ self.addEventListener('pushsubscriptionchange', function (e) {
   }));
 });
 
-const C = 't26-shell-v2';
+const C = 't26-shell-v3';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys()
@@ -42,8 +42,9 @@ self.addEventListener('fetch', e => {
   const u = new URL(r.url);
   if (u.origin !== location.origin && u.hostname !== 'www.gstatic.com') return;
   const isNav = (r.mode === 'navigate') || (u.origin === location.origin && (u.pathname.slice(-1) === '/' || u.pathname.slice(-11) === '/index.html'));
+  const isFaq = /\/faq\.js$/.test(u.pathname);
   let req = r;
-  if (isNav) { try { req = new Request(r, { cache: 'no-store' }); } catch (x) { req = r; } }
+  if (isNav || isFaq) { try { req = new Request(r, { cache: 'no-store' }); } catch (x) { req = r; } }
   e.respondWith(fetch(req).then(res => {
     if (res && res.ok) { const cc = res.clone(); caches.open(C).then(x => x.put(r, cc)).catch(() => {}); }
     return res;
