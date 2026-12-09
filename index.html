@@ -44,7 +44,7 @@ HM_IMG.srv="data:image/webp;base64,UklGRhYNAABXRUJQVlA4WAoAAAAQAAAAfwAAfwAAQUxQS
 const SG_PAGE=15, AN_PAGE=20, RESUME_STALE_MS=180000;
 const SG_KIND={idea:"اقتراح",complaint:"شكوى",question:"استفسار"};
 const SG_ST={new:["قيد المراجعة","wn"],replied:["تم الرد","ok"],done:["تم","mu"]};
-let sgState={loaded:!1,busy:!1,rows:[],cursor:null,done:!1,kind:"idea",sent:!1,err:""};
+let sgState={loaded:!1,busy:!1,rows:[],cursor:null,done:!1,kind:"idea",sent:!1,err:"",confirm:""};
 /* v61: عدّاد الرسائل الجديدة للسوبر يوزر — استعلام تجميعي واحد (قراءة واحدة) */
 /* v62: نفس العدّاد للساكن — ردود الإدارة اللي لسه ما شافهاش على رسائله هو بس */
 let sugNew=0,sugBusy=!1,sugBadgeAt=0;
@@ -57,12 +57,16 @@ async function sugBadge(){
     let n=0;
     if(superadmin){
       const seenT=+(localStorage.getItem(sugSeenKey())||0);
-      const agg=await getAggregateFromServer(query(collection(db,"suggestions"),where("ts",">",seenT)),{n:count()});
+      const qn=query(collection(db,"suggestions"),where("ts",">",seenT));
+      const agg=await getAggregateFromServer(qn,{n:count()});
       n=+agg.data().n||0;
+      if(n>0){const sn=await getDocs(query(qn,limit(Math.min(n,50))));n=sn.docs.filter(d=>!isDel(d.data())).length}
     }else{
       const seenT=+(localStorage.getItem(sugRepSeenKey())||0);
-      const agg=await getAggregateFromServer(query(collection(db,"suggestions"),where("uid","==",auth.currentUser.uid),where("replyAt",">",seenT)),{n:count()});
+      const qn=query(collection(db,"suggestions"),where("uid","==",auth.currentUser.uid),where("replyAt",">",seenT));
+      const agg=await getAggregateFromServer(qn,{n:count()});
       n=+agg.data().n||0;
+      if(n>0){const sn=await getDocs(query(qn,limit(Math.min(n,50))));n=sn.docs.filter(d=>!isDel(d.data())).length}
     }
     if(n!==sugNew){sugNew=n;if("home"===tab)draw()}
   }catch(e){console.warn("sugBadge",e&&e.code)}
@@ -143,13 +147,18 @@ function sgCard(r){
         <button class="s" onclick="sugDone('${r.id}')">تم</button>
         <button class="s" onclick="sugHide('${r.id}',${r.hidden?"false":"true"})">${r.hidden?"إظهار":"إخفاء"}</button>
       </div></div>`:"";
+  const canDel=!!(mine||superadmin);
+  const conf=(sgState.confirm===r.id);
+  const delRow=canDel?(conf
+    ?`<div class="row" style="justify-content:flex-start;gap:6px;margin-top:8px"><button class="d" onclick="sugDel('${r.id}')">تأكيد الحذف</button><button class="s" onclick="sugDelCancel()">إلغاء</button></div>`
+    :`<div class="row" style="justify-content:flex-start;gap:6px;margin-top:8px"><button class="d" onclick="sugDelAsk('${r.id}')">حذف الرسالة</button></div>`):"";
   return `<div class="card"${r.hidden?' style="opacity:.55"':''}>
    <div class="row"><span><span class="sg-type">${kind}</span>${mine?' <span class="sg-mine">رسالتك</span>':""}${r.hidden?' <span class="sg-type">مخفي</span>':""}</span><span class="sg-st ${st[1]}">${st[0]}</span></div>
    <div style="margin-top:6px">${esc(r.text)}</div>
-   <div class="mu">${meta}</div>${reply}${adm}</div>`;
+   <div class="mu">${meta}</div>${reply}${adm}${delRow}</div>`;
 }
 function vSug(){
-  const rows=(sgState.rows||[]).filter(r=>admin||!r.hidden);
+  const rows=(sgState.rows||[]).filter(r=>!isDel(r)&&(admin||!r.hidden));
   const list=admin?rows:rows.slice(0,SG_PAGE);
   const head=admin?'<h2>صوتك مسموع — رسائل السكان</h2>':'<h2>صوتك مسموع</h2>';
   const banner=sgState.sent?'<div class="sg-ok">✓ تم إرسال رسالتك. الإدارة هترد عليك هنا.</div>':"";
@@ -172,7 +181,7 @@ window.addSug=()=>{
     await setDoc(doc(db,"suggestions",sid),{
       uid:auth.currentUser.uid,
       kind:sgState.kind,text:t,ts:now,date:today(),
-      status:"new",reply:"",replyBy:"",replyAt:0,hidden:!1
+      status:"new",reply:"",replyBy:"",replyAt:0,hidden:!1,deleted:!1
     });
     pushNotify("sug_new",sid);
     sgState.sent=!0;sgState.loaded=!1;await sugLoad(!1);
@@ -187,6 +196,18 @@ window.sugReply=(id)=>{
 };
 window.sugDone=(id)=>{if(!superadmin)return;wr(()=>updateDoc(doc(db,"suggestions",id),{status:"done"}).then(sgReload))};
 window.sugHide=(id,h)=>{if(!superadmin)return;wr(()=>updateDoc(doc(db,"suggestions",id),{hidden:!!h}).then(sgReload))};
+function sugRow(id){return (sgState.rows||[]).find(r=>r&&r.id===id)||{}}
+function sugCanDel(id){const row=sugRow(id);const mine=!!(row.uid&&auth.currentUser&&row.uid===auth.currentUser.uid);return superadmin||mine}
+window.sugDelAsk=(id)=>{if(!sugCanDel(id))return;sgState.confirm=id;draw()};
+window.sugDelCancel=()=>{sgState.confirm="";draw()};
+window.sugDel=(id)=>{
+  if(!sugCanDel(id))return;
+  wr(async()=>{
+    const now=Date.now();
+    await updateDoc(doc(db,"suggestions",id),{deleted:!0,deletedAt:now,deletedBy:auth.currentUser.uid,updatedAt:now,status:"deleted"});
+    sgState.confirm="";sgState.loaded=!1;await sugLoad(!1);sugBadgeAt=0;sugBadgeMaybe();
+  });
+};
 
 /* ---------- أرقام تهمك ---------- */
 function srvEnsure(){if(!svState.loaded&&!svState.busy)srvLoad()}
