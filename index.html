@@ -290,6 +290,30 @@ document.addEventListener("visibilitychange",()=>{
     else if(!resumeTimer)resumeTimer=setTimeout(()=>{resumeTimer=null;if("visible"===document.visibilityState)resumeFeeds()},left+500);
   }
 });
+
+function homeDuesStatus(){
+  const v=document.getElementById("v"); if(!v) return;
+  const card=v.querySelector('.hm-card[onclick*="dues"]'); if(!card) return;
+  const g=card.parentElement; if(!g||g.querySelector(".hd-tile")) return;
+  if(!ready.dues){ try{duesEnsure()}catch(e){} }
+  try{ if(!pjFeedKeys.has("po")) pjStart(!1,!0); }catch(e){}
+  if(!ready.dues) return;
+  const now=new Date(), cur=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
+  const r=(S.dues||[]).filter(d=>"unpaid"===d.status&&!(String(d.month||"")>cur)).reduce((a,d)=>a+(+d.amount||0),0);
+  const A=(S.po||[]).filter(p=>p.unit===me.unit&&"cancelled"!==p.status&&("new"===p.status||"draft"===p.status)).reduce((a,p)=>a+(+p.total||0),0);
+  const rem=r+A;
+  const el=document.createElement("div");
+  if(rem>0){
+    el.className="hm-card hd-tile hd-owe";
+    el.innerHTML='<span class="hd-line">عليك '+Number(rem).toLocaleString("en-US")+' جنيه</span><span class="hd-cta">ادخل رسومي وادفعه</span>';
+    el.onclick=function(){go("dues")};
+  } else {
+    el.className="hm-card hd-tile hd-ok";
+    el.innerHTML='<span class="hd-ok">مفيش عليك حاجة</span>';
+  }
+  g.appendChild(el);
+}
+try{const _d0=draw;draw=function(){_d0();try{if("home"===tab&&!admin)homeDuesStatus()}catch(e){}}}catch(e){}
 </script>
 <audio id="welc" preload="auto" src="welcome.mp3"></audio>
 <style id="instcss">#instbar{position:fixed;left:12px;right:12px;bottom:14px;z-index:99999;display:none;background:#1b2026;border:1px solid #3b3427;border-radius:16px;padding:14px 14px 12px;box-shadow:0 10px 28px #00000066;color:#efece4;direction:rtl;font-family:inherit}#instbar .it{font-size:14px;font-weight:800;margin:0 0 6px;padding-left:22px}#instbar .in{font-size:13px;line-height:1.65;color:#d7d1c3;margin:0 0 10px}#instbar .ib{display:block;width:100%;padding:12px;border:0;border-radius:12px;background:linear-gradient(180deg,#f0d59a,#c9a44f);color:#1b1f24;font-weight:800;font-size:15px;cursor:pointer}#instbar .ix{position:absolute;top:6px;left:8px;right:auto;width:auto;background:none;border:0;color:#9aa4b0;font-size:20px;line-height:1;cursor:pointer;padding:4px 6px}body.inst-on #app{padding-bottom:150px}body.inst-on .lg{padding-bottom:130px}.pjd{margin:10px 0}.pjd>summary{cursor:pointer;padding:12px;background:#fff;border-radius:12px;list-style:none;display:flex;justify-content:space-between;align-items:center;box-shadow:0 1px 3px #0001}.pjd>summary::-webkit-details-marker{display:none}.pjd>summary::after{content:'▾';font-size:14px;opacity:.6}.pjd[open]>summary::after{content:'▴'}.pjd-body{margin-top:8px}</style>
@@ -298,6 +322,13 @@ document.addEventListener("visibilitychange",()=>{
 <style id="faqcss">.fq-top{margin-bottom:10px}.fq-g{margin:14px 2px 6px;color:var(--pr);font-size:13px;font-weight:800}details.fq{background:var(--card);border:1px solid var(--bd);border-radius:14px;margin:0 0 8px;overflow:hidden}details.fq>summary{list-style:none;cursor:pointer;padding:14px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:10px}details.fq>summary::-webkit-details-marker{display:none}details.fq>summary::after{content:'▾';opacity:.55;font-size:13px;flex:none}details.fq[open]>summary::after{content:'▴'}details.fq[open]>summary{border-bottom:1px solid var(--bd)}.fq-a{padding:12px 14px 14px;line-height:1.75;font-size:14px}.fq-a b{color:var(--pr)}.fq-ph{display:inline-block;background:#f6e7b8;color:#5a4600;border-radius:6px;padding:1px 6px;font-size:13px}.rt td .auc{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:100%}
 .rt td .aun,.rt td .aue{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 @media screen and (max-width:640px){.rt td .aue{display:none}}
+.hm-card.hd-tile{justify-content:center;gap:8px;cursor:default;box-shadow:none;text-align:center}
+.hm-card.hd-tile.hd-owe{cursor:pointer}
+.hm-card.hd-tile.hd-owe{color:var(--pr)}
+.hm-card.hd-tile.hd-ok{color:var(--ok)}
+.hd-tile .hd-line{font-weight:800;font-size:17px;line-height:1.35}
+.hd-tile .hd-cta{font-weight:700;font-size:13px;opacity:.9}
+.hd-tile .hd-ok{font-weight:800;font-size:17px}
 </style>
 </body>
 </html>
