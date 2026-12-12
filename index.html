@@ -588,7 +588,7 @@ async function logLogin(){
     var row={at:Date.now(),uid:u.uid,username:String((me&&me.username)||""),role:String((me&&me.role)||""),unit:String((me&&me.unit)||""),
       userAgent:String(navigator.userAgent||"").slice(0,300),platform:String(navigator.platform||"").slice(0,60),
       screen:(window.screen?(screen.width+"x"+screen.height):""),deviceId:did};
-    await setDoc(doc(collection(db,"logins"),u.uid+"_"+row.at),row);     try{var _r=String((me&&me.role)||"");if(_r==="admin"||_r==="superadmin"){var _k="t26dev_"+u.uid;if(ls.getItem(_k)!==did){ls.setItem(_k,did);pushNotify("admin_new_device",did);}}}catch(_){}
+    await setDoc(doc(collection(db,"logins"),u.uid+"_"+row.at),row);     try{var _r=String((me&&me.role)||"");if(_r==="admin"||_r==="superadmin"){var _k="t26dev_"+u.uid;if(ls.getItem(_k)!==did){ls.setItem(_k,did);pushNotify("admin_new_browser",did);}}}catch(_){}
   }catch(e){try{console.warn("login log",(e&&e.code)||e)}catch(_){}}
 }
 setInterval(function(){try{if(auth.currentUser&&me&&!sessionStorage.getItem("t26loginLogged")){sessionStorage.setItem("t26loginLogged","1");logLogin()}}catch(e){}},3000);
