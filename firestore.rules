@@ -870,8 +870,11 @@ match /expenses/{id} {
 
     // سجل الدخول: العميل يكتب سطره بس، والقراءة للمدير والسوبر أدمن
     match /presence/{uid} {
-      allow get: if isAdmin();
-      allow list: if isAdmin() && request.query.limit != null && request.query.limit <= 96;
+      function canReadPresence() {
+        return signed() && hasProfile() && get(/databases/$(d)/documents/users/$(request.auth.uid)).data.role == 'superadmin';
+      }
+      allow get: if canReadPresence();
+      allow list: if canReadPresence() && request.query.limit != null && request.query.limit <= 96;
       allow create, update: if member() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['at','uid','username','unit','role','deviceId','devices'])
         && request.resource.data.uid == uid && request.resource.data.at == request.time
