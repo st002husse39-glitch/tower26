@@ -750,7 +750,7 @@ async function presenceBeat(force=false){
   if(presenceInFlight||(Date.now()-presenceLast<(force?PRESENCE_INTERVAL:3000)))return;
   const id=presenceDevice();if(!id)return;
   const at=serverTimestamp();presenceInFlight=true;presenceLast=Date.now();
-  try{await _fsSet(doc(db,"presence",user.uid),{at,uid:user.uid,username:String(me.username||"").slice(0,100),name:String(me.name||"").slice(0,100),unit:String(me.unit||"").slice(0,32),role:String(me.role||"").slice(0,24),deviceId:id,devices:{[presenceSlot(id)]:{id,at}}},{merge:true});}
+  try{await _fsSet(doc(db,"presence",user.uid),{at,uid:user.uid,username:String(me.username||"").slice(0,100),unit:String(me.unit||"").slice(0,32),role:String(me.role||"").slice(0,24),deviceId:id,devices:{[presenceSlot(id)]:{id,at}}},{merge:true});}
   catch(e){presenceErr=String((e&&(e.code||e.message))||"خطأ");console.error("presence write failed",presenceErr);}finally{presenceInFlight=false;}
 }
 function queuePresence(){stopPresence();if(!auth.currentUser||!me)return;presenceTimer=setTimeout(()=>{void presenceBeat(true);queuePresence();},PRESENCE_INTERVAL);}
