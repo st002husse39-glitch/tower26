@@ -317,6 +317,12 @@ function validCounterUpdate(pollId) {
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stale'])
     && request.resource.data.stale == true;
 
+  // سجل التصحيح اليومي للمتأخرات (يوم واحد + وقت آخر تصحيح) — لطاقم الإدارة بس
+  allow read: if id == 'arrearsRecon' && isAdmin();
+  allow create, update: if id == 'arrearsRecon'
+    && isAdmin()
+    && request.resource.data.keys().hasOnly(['day','checkedAt','same','lastFixAt','lastFixText','failDay','failAt','updatedAt']);
+
   // لا يُحذف إعداد الدفع أو ملخص الصندوق من التطبيق.
   allow delete: if id == 'pay' && isAdmin();
 }
@@ -855,6 +861,19 @@ match /expenses/{id} {
         && request.resource.data.kind in ['expense', 'due']
         && request.resource.data.targetId is string
         && request.resource.data.targetId.size() <= 200
+        && request.resource.data.summary is string
+        && request.resource.data.summary.size() <= 200
+        && request.resource.data.at is number;
+      // v69: سطر تصحيح المتأخرات (يومي أو عند الفشل) — لطاقم الإدارة
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly([
+          'actorUid', 'actorName', 'actorEmail', 'action', 'kind', 'targetId', 'summary', 'at'
+        ])
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorEmail == request.auth.token.email
+        && request.resource.data.action in ['arrears_reconciled', 'arrears_reconcile_failed']
+        && request.resource.data.kind == 'settings'
+        && request.resource.data.targetId == 'arrearsSummary'
         && request.resource.data.summary is string
         && request.resource.data.summary.size() <= 200
         && request.resource.data.at is number;
