@@ -295,10 +295,11 @@ function validCounterUpdate(pollId) {
     && request.resource.data.map is map
     && request.resource.data.map.size() <= 300;
 
-  // ملخص المتأخرات (كشف المتأخرات): قراءة للمدير، وكتابة للسوبر أدمن بحقول محددة.
+  // ملخص المتأخرات (كشف المتأخرات): قراءة للمدير، وكتابة لطاقم الإدارة (أمين الصندوق/سوبر يوزر)
+  // — لأن تأكيد الدفعة بيحدّث العدّاد في نفس الترانساكشن.
   allow read: if id == 'arrearsSummary' && isAdmin();
   allow create, update: if id == 'arrearsSummary'
-    && isSuperAdmin()
+    && isAdmin()
     && request.resource.data.keys().hasOnly(['n','totalOverdue','totalPending','unitCount','units','updatedAt','stale'])
     && request.resource.data.n is int
     && request.resource.data.totalOverdue is number
@@ -308,6 +309,13 @@ function validCounterUpdate(pollId) {
     && request.resource.data.units.size() <= 300
     && request.resource.data.updatedAt is int
     && request.resource.data.stale is bool;
+
+  // الساكن يقدر يعمل حاجة واحدة بس على الملخص: يعلّمه stale (بعد رفع إيصال أو مطالبة كاش)
+  // — بدون ما يقدر يلمس أي رقم.
+  allow update: if id == 'arrearsSummary'
+    && member()
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stale'])
+    && request.resource.data.stale == true;
 
   // لا يُحذف إعداد الدفع أو ملخص الصندوق من التطبيق.
   allow delete: if id == 'pay' && isAdmin();
