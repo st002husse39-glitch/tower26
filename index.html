@@ -540,17 +540,14 @@ function logChange(tx,kind,coll,id,d,cycle=0){
   }
   tx.set(doc(db,LEDGER,idem),{at:serverTimestamp(),kind,ref:coll+"/"+id,unit:String(d.unit||""),month:String(d.month||""),amount:Number.isFinite(d.amount)?d.amount:Number.isFinite(d.total)?d.total:null,by:a.by,byName:a.byName,final,idem,v:"v67"});
 }
-/* v68: تحديث مستند الرسم وكتابة سطر السجل في ترانساكشن واحدة — إما الاتنين أو ولا حاجة */
-async function residentDueWrite(kind,dueId,patch,cycleKey){
+/* v69: مسار الساكن يحدّث مستند الرسم فقط.
+   السبب: القواعد الحالية لا تسمح للساكن بإنشاء سطر في ledger (isAdmin فقط)، والترانساكشن القديم
+   كان بيحدّث الرسم ويكتب ledger مع بعض، فرفض الledger كان بيرجّع العملية كلها permission-denied
+   ورفع الإيصال ما كانش بيتسجل خالص. الليدجر بيتكتب من مسار الإدارة وقت تأكيد الدفع. */
+async function residentDueWrite(kind,dueId,patch){
   var uid=(auth.currentUser&&auth.currentUser.uid)||"";if(!uid)throw Error("noauth");
-  var ref=doc(db,"dues",dueId);
-  return runTransaction(db,async function(tx){
-    var snap=await tx.get(ref);if(!snap.exists())throw Error("missing");
-    var d=snap.data(),cyc=0;try{cyc=ledgerCycle(d,cycleKey)}catch(_){cyc=0}
-    tx.update(ref,patch);
-    tx.set(doc(db,LEDGER,kind+":dues:"+dueId+":"+cyc),{at:serverTimestamp(),kind:kind,ref:"dues/"+dueId,unit:String(d.unit||""),month:String(d.month||""),amount:0,by:uid,byName:String((me&&(me.name||me.username))||"").slice(0,100),v:"v68"});
-    return true;
-  });
+  await updateDoc(doc(db,"dues",dueId),patch);
+  return true;
 }
 function cashInTx(tx,ref,snap,{paid=0,expense=0,add,remove}){
   if(!snap.exists())throw Error("ملخص الصندوق غير موجود، لم تُحفظ العملية");
