@@ -134,28 +134,31 @@ async function dailyArrearsCheck(){
   if(!admin)return;
   var day=arrDayKey();
   if(arrDailyInFlight===day)return;
+  arrDailyInFlight=day;
   try{
-    var st=await getDoc(doc(db,"settings","arrearsRecon"));
-    var sd=st.exists()?st.data():{};
-    arrReconInfo=sd;
-    if(sd.day===day)return;
-    arrDailyInFlight=day;
-    var snap=await getDocs(query(collection(db,"dues"),where("status","in",["pending","unpaid"])));
-    var rows=snap.docs.map(function(d){return Object.assign({id:d.id},d.data());});
-    var g=arrGroup(rows);
-    var cur=await getDoc(arrCounterRef());
-    var cf=cur.exists()?cur.data():{};
-    var dn=g.n-(Number(cf.n)||0), doo=g.o-(Number(cf.totalOverdue)||0), dpp=g.p-(Number(cf.totalPending)||0);
-    var same=(!dn&&!doo&&!dpp);
-    var patch={day:day,checkedAt:Date.now(),same:same,updatedAt:Date.now()};
-    if(!same){
-      await setDoc(arrCounterRef(),{n:g.n,totalOverdue:g.o,totalPending:g.p,unitCount:Object.keys(g.g).length,units:g.g,updatedAt:Date.now(),stale:false},{merge:true});
-      var msg="العدد "+(dn>=0?"+":"")+dn+"، المتأخر "+(doo>=0?"+":"")+doo+"، قيد المراجعة "+(dpp>=0?"+":"")+dpp;
-      patch.lastFixAt=Date.now();patch.lastFixText="تصحيح المتأخرات: "+msg;
-      try{await setDoc(doc(collection(db,"auditLog")),auditEntry("arrears_reconciled","settings","arrearsSummary",patch.lastFixText));}catch(_){}
-    }
-    await setDoc(doc(db,"settings","arrearsRecon"),patch,{merge:true});
-    arrReconInfo=Object.assign({},arrReconInfo||{},patch);
+    var out=await runTransaction(db,async function(tx){
+      var rcRef=doc(db,"settings","arrearsRecon");
+      var rcSnap=await tx.get(rcRef);
+      var sd=rcSnap.exists()?rcSnap.data():{};
+      if(sd.day===day)return {skip:true,sd:sd};
+      var qs=await tx.get(query(collection(db,"dues"),where("status","in",["pending","unpaid"])));
+      var rows=qs.docs.map(function(d){return Object.assign({id:d.id},d.data());});
+      var g=arrGroup(rows);
+      var cSnap=await tx.get(arrCounterRef());
+      var cf=cSnap.exists()?cSnap.data():{};
+      var dn=g.n-(Number(cf.n)||0), doo=g.o-(Number(cf.totalOverdue)||0), dpp=g.p-(Number(cf.totalPending)||0);
+      var same=(!dn&&!doo&&!dpp);
+      var patch={day:day,checkedAt:Date.now(),same:same,updatedAt:Date.now()};
+      if(!same){
+        tx.set(arrCounterRef(),{n:g.n,totalOverdue:g.o,totalPending:g.p,unitCount:Object.keys(g.g).length,units:g.g,updatedAt:Date.now(),stale:false},{merge:true});
+        var msg="العدد "+(dn>=0?"+":"")+dn+"، المتأخر "+(doo>=0?"+":"")+doo+"، قيد المراجعة "+(dpp>=0?"+":"")+dpp;
+        patch.lastFixAt=Date.now();patch.lastFixText="تصحيح المتأخرات: "+msg;
+        tx.set(doc(collection(db,"auditLog")),auditEntry("arrears_reconciled","settings","arrearsSummary",patch.lastFixText));
+      }
+      tx.set(rcRef,patch,{merge:true});
+      return {skip:false,sd:sd,patch:patch};
+    });
+    arrReconInfo=Object.assign({},(out&&out.sd)||arrReconInfo||{},(out&&out.patch)||{});
   }catch(e){
     console.warn("arr daily",e&&(e.code||e.message));
     try{
