@@ -152,7 +152,7 @@ async function dailyArrearsCheck(){
         if((Number(cf.updatedAt)||0)!==(Number(cf0.updatedAt)||0)||(Number(cf.n)||0)!==(Number(cf0.n)||0)||(Number(cf.totalOverdue)||0)!==(Number(cf0.totalOverdue)||0)||(Number(cf.totalPending)||0)!==(Number(cf0.totalPending)||0))return {retry:true};
         var dn=g.n-(Number(cf.n)||0), doo=g.o-(Number(cf.totalOverdue)||0), dpp=g.p-(Number(cf.totalPending)||0);
         var same=(!dn&&!doo&&!dpp);
-        var patch={day:day,checkedAt:Date.now(),same:same,updatedAt:Date.now()};
+        var patch={day:day,checkedAt:Date.now(),same:same,attempts:attempt+1,retried:attempt>0,updatedAt:Date.now()};
         if(!same){
           tx.set(arrCounterRef(),{n:g.n,totalOverdue:g.o,totalPending:g.p,unitCount:Object.keys(g.g).length,units:g.g,updatedAt:Date.now(),stale:false},{merge:true});
           var msg="العدد "+(dn>=0?"+":"")+dn+"، المتأخر "+(doo>=0?"+":"")+doo+"، قيد المراجعة "+(dpp>=0?"+":"")+dpp;
