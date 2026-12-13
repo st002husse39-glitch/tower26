@@ -29,7 +29,7 @@ self.addEventListener('pushsubscriptionchange', function (e) {
   }));
 });
 
-const C = 't26-shell-v4';
+const C = 't26-shell-v5';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys()

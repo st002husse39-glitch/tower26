@@ -46,4 +46,6 @@
   function resume() { if (document.visibilityState==='visible') void check(); }
   document.addEventListener('visibilitychange',resume);
   window.addEventListener('pageshow',e=>{if(e.persisted)resume();});
+  // Poll while the tab stays visible so a long-open screen also picks up a release.
+  setInterval(()=>{ if (document.visibilityState==='visible') void check(); }, 300000);
 })();
