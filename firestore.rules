@@ -855,8 +855,22 @@ match /expenses/{id} {
 
     // سجل الحركات (ledger): إضافة فقط، لا تعديل ولا حذف، وما بيتمسحش مع الاسترجاع
     match /ledger/{id} {
+      // v68: الساكن يكتب سطر رفع إيصال أو مطالبة كاش لوحدته فقط، والقيمة تفضل في مستند الرسم
+      function residentDueLog() {
+        return signed() && hasProfile()
+          && request.resource.data.kind in ['due_receipt_upload', 'due_claim_cash']
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.unit == get(/databases/$(d)/documents/users/$(request.auth.uid)).data.unit
+          && request.resource.data.amount == 0
+          && request.resource.data.at == request.time
+          && request.resource.data.keys().hasOnly(['at','kind','ref','unit','month','amount','by','byName','v'])
+          && request.resource.data.ref is string && request.resource.data.ref.size() <= 200
+          && request.resource.data.month is string && request.resource.data.month.size() <= 20
+          && request.resource.data.byName is string && request.resource.data.byName.size() <= 100
+          && request.resource.data.v is string && request.resource.data.v.size() <= 10;
+      }
       allow read: if signed() && (isAdmin() || resource.data.by == request.auth.uid);
-      allow create: if isAdmin()
+      allow create: if residentDueLog() || (isAdmin()
         && request.resource.data.keys().hasOnly(['at','kind','ref','unit','month','amount','by','byName','final','idem','v'])
         && request.resource.data.by == request.auth.uid
         && request.resource.data.at == request.time
@@ -864,7 +878,7 @@ match /expenses/{id} {
         && request.resource.data.kind.size() <= 40
         && request.resource.data.ref is string
         && request.resource.data.ref.size() <= 200
-        && request.resource.data.final is map;
+        && request.resource.data.final is map);
       allow update, delete: if false;
     }
 
