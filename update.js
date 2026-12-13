@@ -2,7 +2,7 @@
   "use strict";
   const build = document.querySelector('meta[name="tower26-build"]').content;
   const DIRTY = 'input:not([type=button]):not([type=submit]):not([type=hidden]),textarea,select,[contenteditable=true]';
-  let pending = 0, desired = '', request = null, armed = false, formActive = false;
+  let pending = 0, desired = '', request = null, armed = false, formActive = false, retried = false;
   const originalAlert = window.alert, originalConfirm = window.confirm, originalPrompt = window.prompt;
   function blocked() {
     if (pending || formActive || document.activeElement?.matches(DIRTY)) return true;
@@ -32,13 +32,17 @@
       try {
         const url = new URL('version.json',document.baseURI);
         url.searchParams.set('check',Date.now().toString(36));
-        const r = await fetch(url, {cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3000)});
+        const r = await fetch(url, {cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
         if(!r.ok)return false;
         const v=(await r.json()).version;
         if(typeof v!=='string'||!/^[a-z0-9][a-z0-9.-]{0,40}$/.test(v))return false;
         desired=v===build?'':v;
         return maybe();
-      } catch { return false; }
+      } catch {
+        // Slow mobile networks: one retry before giving up for this session.
+        if (!retried) { retried = true; setTimeout(() => { if (document.visibilityState === 'visible') void check(); }, 5000); }
+        return false;
+      }
     })().finally(()=>{request=null;});
     return request;
   }
