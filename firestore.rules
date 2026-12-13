@@ -321,7 +321,7 @@ function validCounterUpdate(pollId) {
   allow read: if id == 'arrearsRecon' && isAdmin();
   allow create, update: if id == 'arrearsRecon'
     && isAdmin()
-    && request.resource.data.keys().hasOnly(['day','checkedAt','same','lastFixAt','lastFixText','failDay','failAt','updatedAt']);
+    && request.resource.data.keys().hasOnly(['day','checkedAt','same','attempts','retried','lastFixAt','lastFixText','failDay','failAt','updatedAt']);
 
   // لا يُحذف إعداد الدفع أو ملخص الصندوق من التطبيق.
   allow delete: if id == 'pay' && isAdmin();
