@@ -887,13 +887,6 @@ window.restoreMergeBackup=()=>guarded(async function(){
   }
   function elcRec(u){ try{ var x=u&&u.elec; return (x&&typeof x==='object'&&x.state)?x:null; }catch(_){ return null; } }
   function elcLbl(u){ try{ return String(ulabel(u)); }catch(_){ return String(u||'-'); } }
-  function elcContact(){
-    try{
-      var a=(S.users||[]).filter(function(x){ return x && (x.role==='admin'||x.role==='superadmin') && waNum(x.contactPhone); });
-      if(a.length) return { name:String(a[0].name||'إدارة البرج'), phone:waNum(a[0].contactPhone) };
-    }catch(_){}
-    return null;
-  }
   function residentHTML(){
     var u=me||{}, r=elcRec(u), st=r?String(r.state):'';
     var h='<h2>حالة الكهرباء</h2>';
@@ -901,22 +894,6 @@ window.restoreMergeBackup=()=>guarded(async function(){
       +'<div><span class="elc-chip '+(st==='cut'?'elc-cut':(st==='on'?'elc-on':'elc-na'))+'">'+(st==='cut'?'مقطوع':(st==='on'?'متصل':'مش متسجلة'))+'</span></div>'
       +'<div class="elc-unit">'+esc(elcLbl(u.unit))+'</div>'
       +'<div class="mu">حسب كشف سلك الكهرباء بتاريخ '+ELC_AT_AR+'</div></div>';
-    if(st==='cut'){
-      var c=elcContact();
-      h+='<div class="card elc-alert"><b>سلك الكهرباء مقطوع عن شقتك</b>'
-        +'<div class="mu" style="margin-top:4px">لو محتاج تعرف خطوات التوصيل أو عندك استفسار، كلّم إدارة البرج'+(c?': '+esc(c.name):'')+'.</div>';
-      if(c){
-        var msg='السلام عليكم، أنا '+(u.name||'ساكن')+' — '+elcLbl(u.unit)+'. سلك الكهرباء مقطوع وعايز أعرف خطوات التوصيل.';
-        h+='<a class="elc-btn" target="_blank" rel="noopener" href="https://wa.me/'+esc(c.phone)+'?text='+encodeURIComponent(msg)+'">كلّم '+esc(c.name)+' على واتساب</a>';
-      }else{
-        h+='<button class="elc-btn" onclick="go(\'req\')">ابعت طلب صيانة</button>';
-      }
-      h+='</div>';
-    }else if(st==='on'){
-      h+='<div class="card"><div class="mu">سلك الكهرباء متصل بشقتك حسب آخر كشف. لو لاحظت أي مشكلة كلّم إدارة البرج.</div></div>';
-    }else{
-      h+='<div class="card"><div class="mu">حالة الكهرباء لشقتك لسه متسجلتش في البرنامج. كلّم إدارة البرج للتأكد.</div></div>';
-    }
     return h;
   }
   function elcLoadAll(){
