@@ -43,6 +43,44 @@
 .cash .g h1,.cash .g h2,.cash .due-stat b,.cash h1,.cash h2{font-variant-numeric:tabular-nums}
 .cash .due-stat span,.cash .fund-metric .label{color:#aab4c0}
 }
+
+/* ===== v77: حالة الكهرباء ===== */
+.elc-hero{text-align:center}
+.elc-ic{display:block;margin:6px auto 8px;width:84px;height:84px}
+.elc-ic svg{width:100%;height:100%;display:block}
+.elc-ic.on{color:var(--ok)}
+.elc-ic.cut{color:var(--bad)}
+.elc-ic.na{color:var(--mu)}
+.elc-chip{display:inline-block;font-size:24px;font-weight:700;padding:8px 20px;border-radius:14px;margin:2px 0 8px}
+.elc-chip.elc-on{color:var(--ok);background:rgba(0,140,60,.10);border:1px solid var(--ok)}
+.elc-chip.elc-cut{color:var(--bad);background:rgba(200,0,0,.10);border:1px solid var(--bad)}
+.elc-chip.elc-na{color:var(--mu);background:var(--bg);border:1px solid var(--bd);font-size:19px}
+.elc-unit{font-weight:700;font-size:16px;margin-bottom:2px}
+.elc-alert{border-color:var(--bad);background:rgba(200,0,0,.05)}
+.elc-alert>b{color:var(--bad);display:block;font-size:15px}
+.elc-btn{display:inline-block;margin-top:10px;padding:10px 16px;border-radius:10px;background:var(--ok);color:#fff;text-decoration:none;font-weight:700}
+.elc-sum{display:flex;gap:8px;text-align:center}
+.elc-stat{flex:1;border:1px solid var(--bd);border-radius:10px;padding:8px 4px}
+.elc-stat b{display:block;font-size:18px}
+.elc-stat span{font-size:11px;color:var(--mu)}
+.elc-s-on b{color:var(--ok)}
+.elc-s-cut b{color:var(--bad)}
+.elc-list{padding:0 10px}
+.elc-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--bd)}
+.elc-row:last-child{border-bottom:0}
+.elc-row-main{display:flex;align-items:center;gap:8px;min-width:0}
+.elc-mini{width:30px;height:30px;flex:none}
+.elc-mini svg{width:100%;height:100%;display:block}
+.elc-mini.on{color:var(--ok)}
+.elc-mini.cut{color:var(--bad)}
+.elc-mini.na{color:var(--mu)}
+.elc-pill{font-weight:700;font-size:13px}
+.elc-pill.elc-on{color:var(--ok)}
+.elc-pill.elc-cut{color:var(--bad)}
+.elc-pill.elc-na{color:var(--mu)}
+.elc-toggle{min-width:76px}
+.elc-t-cut{color:var(--bad);border-color:var(--bad);font-weight:700}
+.elc-t-on{color:var(--ok);font-weight:700}
 </style><script>document.addEventListener("contextmenu",function(e){var t=e.target;if(t){var a=(t.tagName||"").toUpperCase();"INPUT"===a||"TEXTAREA"===a||"SELECT"===a||t.isContentEditable||e.preventDefault()}},{passive:!1});</script>
 <style id="tickcss">.paytick .tick{position:relative;overflow:hidden;margin-top:8px;border-radius:10px;border:1px solid var(--bd);background:linear-gradient(180deg,#f0d59a12,#f0d59a06);padding:8px 0;-webkit-mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent);mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent)}.paytext{white-space:normal;overflow-wrap:anywhere;line-height:1.6;margin-top:6px;font-size:15px}.paytick .tick-run{display:inline-flex;white-space:nowrap;animation-name:t26tick;animation-timing-function:linear;animation-iteration-count:infinite;will-change:transform}.paytick .tick-item{font-size:14px;font-weight:800;color:var(--pr);padding-inline-end:56px}.paybtn{display:block;text-align:center;text-decoration:none;font-weight:800;font-size:15px;padding:14px 16px;margin:0 0 10px;border-radius:12px;background:linear-gradient(135deg,#d8b96a,#b8912f);color:#231a06;border:1px solid #b8912f}.paybtn:active{transform:translateY(1px)}.duebig{font-size:34px;font-weight:900;line-height:1.3;margin:6px 0 2px}.duesub{font-size:13px;opacity:.75;margin-top:4px}@keyframes t26tick{from{transform:translateX(0)}to{transform:translateX(50%)}}@media (prefers-reduced-motion:reduce){.paytick .tick-run{animation:none;white-space:normal;display:block;padding:0 12px}.paytick .tick-item{display:block;padding-inline-end:0;line-height:1.7}.paytick .tick-item[aria-hidden="true"]{display:none}}</style>
 <style id="t26introCSS">html.t26introOn,html.t26introOn body{background:#000!important}#t26intro{position:fixed;inset:0;z-index:2147483000;background:#000;display:flex;align-items:center;justify-content:center;transition:opacity .3s ease;opacity:1}#t26intro.t26hide{opacity:0;pointer-events:none}#t26intro video{width:100%;height:100%;object-fit:contain;display:block;background:#000;transition:opacity .25s linear}#t26intro.t26vidhide video{opacity:0}</style></style></head>
@@ -819,6 +857,147 @@ window.restoreMergeBackup=()=>guarded(async function(){
   }catch(e){__noStamp=!1;err(e);alert("الاستعادة بالدمج وقفت: "+((e&&e.message)||e)+"\n\nمفيش حاجة اتكتبت بعد آخر مستند اتظبط؛ راجع نسخة الأمان tower26-PRE-MERGE-backup.")}
   finally{__noStamp=!1;box.remove();draw()}
 });
+
+/* ===== v77: تبويب حالة الكهرباء — الساكن يشوف شقته بس، والادارة تشوف الكل ===== */
+(function(){
+  var ELC_AT='2026-12-14', ELC_AT_AR='14 ديسمبر 2026', elcBusy=false, elcAll=null, elcAllBusy=false, elcAllErr='';
+  function elcWire(st,size){
+    var c = st==='cut' ? 'cut' : (st==='on' ? 'on' : 'na');
+    var cls = (size==='mini'?'elc-mini':'elc-ic')+' '+c;
+    if(size==='mini'){
+      var mg = st==='cut'
+        ? '<path d="M6 12h2.6"/><path d="M15.4 12H18"/><path d="M10.4 9.4l-1.2-1.8"/><path d="M13.6 14.6l1.2 1.8"/>'
+        : (st==='on'
+          ? '<path d="M6 12h12"/>'
+          : '<path d="M6 12h12" stroke-dasharray="2 2"/>');
+      return '<span class="'+cls+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        +'<rect x="1.4" y="6.6" width="4.6" height="10.8" rx="1.4"/>'
+        +'<rect x="18" y="6.6" width="4.6" height="10.8" rx="1.4"/>'
+        + mg + '</svg></span>';
+    }
+    var big = st==='cut'
+      ? '<path d="M5.6 12h3.6"/><path d="M14.8 12h3.6"/><path d="M9.2 9.2l-1.6-2.2"/><path d="M14.8 14.8l1.6 2.2"/>'
+      : (st==='on'
+        ? '<path d="M5.6 12h12.8"/>'
+        : '<path d="M5.6 12h12.8" stroke-dasharray="2.4 2.4"/>');
+    return '<span class="'+cls+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+      +'<rect x="1.6" y="8.4" width="4" height="7.2" rx="1.2"/>'
+      +'<rect x="18.4" y="8.4" width="4" height="7.2" rx="1.2"/>'
+      + big + '</svg></span>';
+  }
+  function elcRec(u){ try{ var x=u&&u.elec; return (x&&typeof x==='object'&&x.state)?x:null; }catch(_){ return null; } }
+  function elcLbl(u){ try{ return String(ulabel(u)); }catch(_){ return String(u||'-'); } }
+  function residentHTML(){
+    var u=me||{}, r=elcRec(u), st=r?String(r.state):'';
+    var h='<h2>حالة الكهرباء</h2>';
+    h+='<div class="card elc-hero">'+elcWire(st,'big')
+      +'<div><span class="elc-chip '+(st==='cut'?'elc-cut':(st==='on'?'elc-on':'elc-na'))+'">'+(st==='cut'?'مقطوع':(st==='on'?'متصل':'مش متسجلة'))+'</span></div>'
+      +'<div class="elc-unit">'+esc(elcLbl(u.unit))+'</div>'
+      +'<div class="mu">حسب كشف سلك الكهرباء بتاريخ '+ELC_AT_AR+'</div></div>';
+    return h;
+  }
+  function elcLoadAll(){
+    if(elcAllBusy) return;
+    elcAllBusy=true; elcAllErr='';
+    getDocs(collection(db,'users')).then(function(snap){
+      var byUnit={}, order=[];
+      snap.forEach(function(d){
+        var x=d.data()||{};
+        if(!x.unit) return;
+        if(x.role==='admin'||x.role==='superadmin') return;
+        var e=(x.elec&&x.elec.state)?String(x.elec.state):'';
+        var k=String(x.unit), nm=String(x.ownerName||x.name||'-');
+        var prev=byUnit[k];
+        if(!prev){ byUnit[k]={id:d.id, unit:k, name:nm, state:e}; order.push(k); }
+        else{
+          if(!prev.state && e) prev.state=e;
+          if(e==='cut') prev.state='cut';
+          if((!prev.name||prev.name==='-') && nm && nm!=='-') prev.name=nm;
+        }
+      });
+      var rows=order.map(function(k){ return byUnit[k]; });
+      rows.sort(function(a,b){ return unitOrd(a.unit,b.unit); });
+      elcAll=rows;
+    }).catch(function(e){ elcAllErr=(e&&e.code)||'error'; })
+      .then(function(){ elcAllBusy=false; try{ draw(); }catch(_){} });
+  }
+  window.elcReload=function(){ elcAll=null; try{ draw(); }catch(_){} };
+  function adminHTML(){
+    if(!elcAll){
+      return '<h2>حالة الكهرباء — كل الوحدات</h2><div class="card"><div class="mu">'
+        +(elcAllErr?('مش قادر أجيب البيانات ('+esc(elcAllErr)+'). جرّب تحديث.'):'بيتحمّل…')
+        +'</div><button class="s" style="margin-top:8px" onclick="elcReload()">تحديث</button></div>';
+    }
+    var rows=elcAll, on=0, cut=0, na=0;
+    rows.forEach(function(u){ if(!u.state)na++; else if(u.state==='cut')cut++; else on++; });
+    var h='<h2>حالة الكهرباء — كل الوحدات</h2>';
+    h+='<div class="card elc-sum">'
+      +'<div class="elc-stat"><b>'+rows.length+'</b><span>وحدة</span></div>'
+      +'<div class="elc-stat elc-s-on"><b>'+on+'</b><span>متصل</span></div>'
+      +'<div class="elc-stat elc-s-cut"><b>'+cut+'</b><span>مقطوع</span></div>'
+      +'<div class="elc-stat"><b>'+na+'</b><span>مش متسجلة</span></div></div>';
+    h+='<div class="mu">آخر كشف: '+ELC_AT_AR+(superadmin?' · اضغط على الحالة لتغييرها':'')+' · <button class="s" onclick="elcReload()">تحديث</button></div>';
+    h+='<div class="card elc-list">';
+    rows.forEach(function(u){
+      var st=u.state||'';
+      var right;
+      if(superadmin){
+        right='<button class="s elc-toggle '+(st==='cut'?'elc-t-cut':'elc-t-on')+'" onclick="elcSet(\''+esc(u.id)+'\',\''+(st==='cut'?'on':'cut')+'\')">'+(st==='cut'?'مقطوع':'متصل')+'</button>';
+      }else{
+        right='<span class="elc-pill '+(st==='cut'?'elc-cut':(st==='on'?'elc-on':'elc-na'))+'">'+(st==='cut'?'مقطوع':(st==='on'?'متصل':'-'))+'</span>';
+      }
+      h+='<div class="elc-row"><div class="elc-row-main">'+elcWire(st,'mini')
+        +'<div><b>'+esc(elcLbl(u.unit))+'</b><div class="mu">'+esc(u.name)+'</div></div></div>'+right+'</div>';
+    });
+    h+='</div>';
+    return h;
+  }
+  window.elcSet=function(uid,state){
+    if(!superadmin||elcBusy) return;
+    elcBusy=true;
+    updateDoc(doc(db,'users',uid),{elec:{state:state,at:ELC_AT,by:(auth.currentUser&&auth.currentUser.uid)||'',ts:Date.now()}})
+      .catch(function(e){ alert('مش قادر أحفظ الحالة: '+((e&&e.code)||'')); })
+      .then(function(){
+        elcBusy=false;
+        if(elcAll){ for(var i=0;i<elcAll.length;i++){ if(elcAll[i].id===uid){ elcAll[i].state=state; break; } } }
+        try{ draw(); }catch(_){}
+      });
+  };
+  try{
+    var elcGroups=hmGroups;
+    hmGroups=function(){
+      var g=elcGroups();
+      try{
+        var item=['elc','حالة الكهرباء'], placed=false;
+        for(var i=0;i<g.length&&!placed;i++){
+          var arr=g[i][1];
+          for(var j=0;j<arr.length;j++){
+            if(arr[j][0]==='srv'){ arr.splice(j+1,0,item); placed=true; break; }
+          }
+        }
+        if(!placed) g.push(['الادارة',[item]]);
+      }catch(_){}
+      return g;
+    };
+  }catch(_){}
+  try{
+    var tabSvg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#2f6b58" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1.2" y="5.6" width="5.2" height="12.8" rx="1.6"/><rect x="17.6" y="5.6" width="5.2" height="12.8" rx="1.6"/><path d="M6.4 12h11.2"/><path d="M9.4 8.6v6.8"/><path d="M14.6 8.6v6.8"/></svg>';
+    HM_IMG.elc='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(tabSvg);
+  }catch(_){}
+  try{
+    var elcDraw=draw;
+    draw=function(){
+      elcDraw();
+      try{
+        if(tab!=='elc') return;
+        var v=document.getElementById('v');
+        if(!v) return;
+        v.innerHTML = admin ? adminHTML() : residentHTML();
+        if(admin && !elcAll && !elcAllBusy) elcLoadAll();
+      }catch(e){ console.warn('elc draw', e&&e.message); }
+    };
+  }catch(_){}
+})();
 </script>
 <audio id="welc" preload="auto" src="welcome.mp3"></audio>
 <style id="instcss">#instbar{position:fixed;left:12px;right:12px;bottom:14px;z-index:99999;display:none;background:#1b2026;border:1px solid #3b3427;border-radius:16px;padding:14px 14px 12px;box-shadow:0 10px 28px #00000066;color:#efece4;direction:rtl;font-family:inherit}#instbar .it{font-size:14px;font-weight:800;margin:0 0 6px;padding-left:22px}#instbar .in{font-size:13px;line-height:1.65;color:#d7d1c3;margin:0 0 10px}#instbar .ib{display:block;width:100%;padding:12px;border:0;border-radius:12px;background:linear-gradient(180deg,#f0d59a,#c9a44f);color:#1b1f24;font-weight:800;font-size:15px;cursor:pointer}#instbar .ix{position:absolute;top:6px;left:8px;right:auto;width:auto;background:none;border:0;color:#9aa4b0;font-size:20px;line-height:1;cursor:pointer;padding:4px 6px}body.inst-on #app{padding-bottom:150px}body.inst-on .lg{padding-bottom:130px}.pjd{margin:10px 0}.pjd>summary{cursor:pointer;padding:12px;background:#fff;border-radius:12px;list-style:none;display:flex;justify-content:space-between;align-items:center;box-shadow:0 1px 3px #0001}.pjd>summary::-webkit-details-marker{display:none}.pjd>summary::after{content:'▾';font-size:14px;opacity:.6}.pjd[open]>summary::after{content:'▴'}.pjd-body{margin-top:8px}</style>
