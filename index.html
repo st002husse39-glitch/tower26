@@ -860,7 +860,7 @@ window.restoreMergeBackup=()=>guarded(async function(){
 
 /* ===== v77: تبويب حالة الكهرباء — الساكن يشوف شقته بس، والادارة تشوف الكل ===== */
 (function(){
-  var ELC_AT='2026-12-14', ELC_AT_AR='14 ديسمبر 2026', elcBusy=false, elcAll=null, elcAllBusy=false, elcAllErr='';
+  var ELC_AT='2026-12-14', ELC_AT_AR='15 ديسمبر 2026', elcBusy=false, elcAll=null, elcAllBusy=false, elcAllErr='';
   function elcWire(st,size){
     var c = st==='cut' ? 'cut' : (st==='on' ? 'on' : 'na');
     var cls = (size==='mini'?'elc-mini':'elc-ic')+' '+c;
@@ -893,7 +893,7 @@ window.restoreMergeBackup=()=>guarded(async function(){
     h+='<div class="card elc-hero">'+elcWire(st,'big')
       +'<div><span class="elc-chip '+(st==='cut'?'elc-cut':(st==='on'?'elc-on':'elc-na'))+'">'+(st==='cut'?'مقطوع':(st==='on'?'متصل':'مش متسجلة'))+'</span></div>'
       +'<div class="elc-unit">'+esc(elcLbl(u.unit))+'</div>'
-      +'<div class="mu">حسب كشف سلك الكهرباء بتاريخ '+ELC_AT_AR+'</div></div>';
+      +'<div class="mu">حسب كشف '+ELC_AT_AR+'</div></div>';
     return h;
   }
   function elcLoadAll(){
@@ -936,7 +936,7 @@ window.restoreMergeBackup=()=>guarded(async function(){
       +'<div class="elc-stat elc-s-on"><b>'+on+'</b><span>متصل</span></div>'
       +'<div class="elc-stat elc-s-cut"><b>'+cut+'</b><span>مقطوع</span></div>'
       +'<div class="elc-stat"><b>'+na+'</b><span>مش متسجلة</span></div></div>';
-    h+='<div class="mu">آخر كشف: '+ELC_AT_AR+(superadmin?' · اضغط على الحالة لتغييرها':'')+' · <button class="s" onclick="elcReload()">تحديث</button></div>';
+    h+='<div class="mu">حسب كشف '+ELC_AT_AR+(superadmin?' · اضغط على الحالة لتغييرها':'')+' · <button class="s" onclick="elcReload()">تحديث</button></div>';
     h+='<div class="card elc-list">';
     rows.forEach(function(u){
       var st=u.state||'';
