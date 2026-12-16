@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#c9a44f"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#c9a44f">
-<meta name="tower26-build" content="v81-push-account">
+<meta name="tower26-build" content="v82-reenable">
 <script src="update.js?v=v67-ledger-3"></script>
 <link rel="manifest" href="manifest.json">
 <script>"serviceWorker"in navigator&&navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(e){e.update()}).catch(function(){});</script>
@@ -190,7 +190,7 @@ function pushOk_(){try{return "serviceWorker"in navigator&&"Notification"in wind
 function pushThisDevice_(){try{var t=localStorage.getItem("pushTok"),u=localStorage.getItem("pushUid");return!!(t&&auth.currentUser&&u===auth.currentUser.uid)}catch(e){return!1}} function pushHasTok_(){return pushThisDevice_()} function pushElsewhere_(){try{return!pushThisDevice_()&&!!(me&&me.tokens&&me.tokens.length)}catch(e){return!1}}
 function pushState_(){if(!pushOk_())return"unsupported";var p="default";try{p=Notification.permission}catch(e){}if(p==="denied")return"denied";if(p==="granted")return pushHasTok_()?"on":"granted";return"ask"}
 function notifCard_(){var st=pushState_(),k=devKind_();
-if(st==="on")return'<div class="card"><b>🔔 الإشعارات</b><div class="mu">الإشعارات مفعّلة على الجهاز ده ✅</div></div>'; if(st==="granted"&&pushElsewhere_())return'<div class="card"><b>🔔 الإشعارات</b><div class="mu">الإشعارات مفعّلة على جهاز تاني، مش على الجهاز ده. دوس تفعيل عشان توصلك هنا كمان.</div></div>';
+if(st==="on")return'<div class="card"><b>🔔 الإشعارات</b><div class="mu">الإشعارات مفعّلة على الجهاز ده ✅</div><button onclick="enablePush()">🔄 إعادة تفعيل</button></div>'; if(st==="granted"&&pushElsewhere_())return'<div class="card"><b>🔔 الإشعارات</b><div class="mu">الإشعارات مفعّلة على جهاز تاني، مش على الجهاز ده. دوس تفعيل عشان توصلك هنا كمان.</div></div>';
 if(st==="unsupported")return'<div class="card"><b>الإشعارات</b><div class="mu">'+(k==="ios"?"الإشعارات على الآيفون بتشتغل بعد ما تضيف التطبيق للشاشة الرئيسية من سفاري (iOS 16.4 أو أحدث) وتفتحه من الأيقونة.":"المتصفح ده مش بيدعم الإشعارات. افتح التطبيق من كروم، مش من لينك جوه واتساب أو فيسبوك.")+'</div></div>';
 if(st==="denied")return'<div class="card"><b>الإشعارات مرفوضة</b><div class="mu">الإشعارات ممنوعة من إعدادات المتصفح. دوس على علامة القفل جنب العنوان → الأذونات → الإشعارات → السماح، وبعدين اعمل تحديث للصفحة.</div><button onclick="enablePush()">🔄 حاول تاني</button></div>';
 if(st==="granted")return'<div class="card"><b>الإشعارات</b><div class="mu">الإذن ممنوح، بنسجّل الجهاز دلوقتي…</div><button onclick="enablePush()">🔔 إعادة المحاولة</button></div>';
