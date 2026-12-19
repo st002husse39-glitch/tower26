@@ -43,7 +43,7 @@ function render(h){$('#ownPanel').innerHTML=h;}
 
 async function boot(){
   css();panel();
-  const fab=document.createElement('button');fab.id='ownFab';fab.textContent='🏠 الملاك';fab.onclick=open;fab.style.display='none';document.body.appendChild(fab);
+  const fab=document.createElement('button');fab.id='ownFab';fab.textContent='🏠 الملاك (تجريبي)';fab.onclick=open;fab.style.display='none';document.body.appendChild(fab);
   onAuthStateChanged(auth,async u=>{
     if(!u){fab.style.display='none';return;}
     try{const s=await getDoc(doc(db,'users',u.uid));ROLE=(s.data()||{}).role||'';fab.style.display=(ROLE==='superadmin'||ROLE==='admin')?'block':'none';}
@@ -65,9 +65,11 @@ async function open(){
     if($('#ownSel').value)loadUnit($('#ownSel').value);
   }catch(e){render('<div class="ow-sum">خطأ: '+esc(e&&(e.code||e.message)||e)+'</div>');}
 }
+let FLASH='';
 async function loadUnit(u){
   UNIT=u;PREVIEW=null;
-  $('#ownBody').innerHTML='<div class="ow-mut">جاري تحميل بيانات الوحدة…</div>';
+  const _b=document.getElementById('ownBody')||document.getElementById('ownPanel');
+  if(_b) _b.innerHTML='<div class="ow-mut">جاري تحميل بيانات الوحدة…</div>';
   const [o,d,r,p]=await Promise.all([
     getDocs(query(collection(db,'ownerships'),where('unit','==',u))),
     getDocs(query(collection(db,'dues'),where('unit','==',u))),
@@ -100,7 +102,8 @@ function drawUnit(){
   const stateLine = act
     ? ('شقة '+unitLabel(u)+' — المالك '+esc(act.ownerName)+' عليه '+money(dueNow)+(paidOld?(' · المالك السابق دفع '+money(paidOld)+' (محفوظة)'):''))
     : ('شقة '+unitLabel(u)+' — <b>'+HOZ+'</b> من '+esc((IDX[u]||{}).from||'—')+' · المديونية المتراكمة '+money(hozDue));
-  render(`<select class="ow-in" id="ownSel2">${Object.keys(IDX).sort((a,b)=>unitLabel(a).localeCompare(unitLabel(b),'en')).map(x=>`<option value="${x}" ${x===u?'selected':''}>${isHoz(x)?('شقة '+unitLabel(x)+' — '+HOZ):('شقة '+unitLabel(x)+' — '+esc(IDX[x].name||''))}</option>`).join('')}</select>
+  const _fl=FLASH?('<div class="ow-sum" style="border-color:#0b6b53;background:#eef7f2">'+esc(FLASH)+'</div>'):''; FLASH='';
+  render(`${_fl}<select class="ow-in" id="ownSel2">${Object.keys(IDX).sort((a,b)=>unitLabel(a).localeCompare(unitLabel(b),'en')).map(x=>`<option value="${x}" ${x===u?'selected':''}>${isHoz(x)?('شقة '+unitLabel(x)+' — '+HOZ):('شقة '+unitLabel(x)+' — '+esc(IDX[x].name||''))}</option>`).join('')}</select>
    <h3>${unitTitle(u)}</h3>
    <div class="ow-card"><div class="ow-mut">الحالة</div><div>${stateLine}</div></div>
    <div class="ow-card"><div class="ow-mut">تاريخ الملاك</div>${ownsRows||'<div class="ow-mut">لا يوجد مالك مسجل</div>'}</div>
@@ -165,7 +168,8 @@ async function apply(){
   b.set(doc(db,'settings','unitsIndex'),{units:newIdx,updatedAt:Date.now(),updatedBy:uid},{merge:true});
   b.set(doc(db,'ledger',`owner_registered:${u}:${seq}:${Date.now()}`),{idem:`owner_registered:${u}:${seq}:${Date.now()}`,kind:'owner_registered',ref:`ownerships/${u}_${seq}`,unit:u,by:uid,at:serverTimestamp(),final:{unit:u,seq,from:date}});
   await b.commit();
-  await loadUnit(u);
+  FLASH='✅ تم تسجيل مالك جديد ('+name+') على شقة '+unitLabel(u)+' بتاريخ '+date;
+  try{ await loadUnit(u); }catch(e){}
 }
 async function doClose(){
   const date=$('#closeDate').value||today(), u=UNIT;
@@ -179,7 +183,8 @@ async function doClose(){
   b.set(doc(db,'settings','unitsIndex'),{units:newIdx,updatedAt:Date.now(),updatedBy:uid},{merge:true});
   b.set(doc(db,'ledger',`handover_to_state:${u}:${seq}:${Date.now()}`),{idem:`handover_to_state:${u}:${seq}:${Date.now()}`,kind:'handover_to_state',ref:`ownerships/${u}_${seq}`,unit:u,by:uid,at:serverTimestamp(),final:{unit:u,seq,from:date}});
   await b.commit();
-  await loadUnit(u);
+  FLASH='✅ تم تقفيل المالك '+act.ownerName+' بتاريخ '+date+' وتسليم شقة '+unitLabel(u)+' لـ'+HOZ;
+  try{ await loadUnit(u); }catch(e){}
 }
 async function doCloseSafe(){
   try{ await doClose(); }
@@ -187,7 +192,7 @@ async function doCloseSafe(){
   return 'ok';
 }
 async function statement(){
-  const box=$('#stmtBox'); box.innerHTML='<div class="ow-mut">جاري الحساب…</div>';
+  const box=$('#stmtBox')||$('#ownBody'); if(!box) return; box.innerHTML='<div class="ow-mut">جاري الحساب…</div>';
   const snap=await getDocs(query(collection(db,'dues'),where('status','==','unpaid')));
   const cm=curMonth(), per={};
   snap.docs.forEach(d=>{const x=d.data();if(!x.unit||!x.month||x.month>cm)return;per[x.unit]=(per[x.unit]||0)+(+x.amount||0);});
