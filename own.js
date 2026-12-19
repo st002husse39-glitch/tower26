@@ -66,7 +66,7 @@ async function boot(){
   const fab=document.createElement('button');fab.id='ownFab';fab.textContent='🏠 الملاك';fab.onclick=open;fab.style.display='none';document.body.appendChild(fab);
   onAuthStateChanged(auth,async u=>{
     if(!u){fab.style.display='none';return;}
-    try{const s=await getDoc(doc(db,'users',u.uid));ROLE=(s.data()||{}).role||'';fab.style.display=(ROLE==='superadmin'||ROLE==='admin')?'block':'none';}
+    try{const s=await getDoc(doc(db,'users',u.uid));ROLE=(s.data()||{}).role||'';fab.style.display=(ROLE==='superadmin')?'block':'none';}
     catch(e){fab.style.display='none';}
   });
 }
