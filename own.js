@@ -1,6 +1,6 @@
 import {getApps} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getFirestore,doc,getDoc,collection,query,where,getDocs,writeBatch,serverTimestamp,setDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import {getAuth,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getAuth} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 const app=getApps()[0], db=getFirestore(app), auth=getAuth(app);
 const $=s=>document.querySelector(s);
@@ -14,13 +14,12 @@ const refM=()=>{const a=(DATA.owns||[]).find(x=>x.status==='active');const f=(a&
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const HOZ='حوزة الجهاز';
 
-let IDX={}, UNIT=null, DATA=null, PREVIEW=null, ROLE=null, SHOW_HOZ=false;
+let IDX={}, UNIT=null, DATA=null, PREVIEW=null, SHOW_HOZ=false;
 
 const isHoz=u=>{const e=IDX[u];if(!e)return true;if(e.state==='hoz'||e.hoz===true)return true;return !String(e.name||'').trim();};
 const unitTitle=u=>isHoz(u)?('شقة '+unitLabel(u)+' — '+HOZ):('شقة '+unitLabel(u));
 
 function css(){const s=document.createElement('style');s.textContent=`
-#ownFab{position:fixed;inset-inline-start:12px;bottom:86px;z-index:9998;background:#0b6b53;color:#fff;border:0;border-radius:999px;padding:10px 16px;font:600 14px system-ui;box-shadow:0 6px 18px #0003;cursor:pointer}
 #ownWrap{position:fixed;inset:0;z-index:9999;background:#0007;display:none;align-items:flex-end;justify-content:center}
 #ownWrap.on{display:flex}
 #ownPanel{background:#f6f7f9;color:#1b1f24;width:min(560px,100%);max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:14px 14px 22px;font:14px/1.6 system-ui;direction:rtl}
@@ -63,12 +62,6 @@ function render(h){const p=document.getElementById('ownPanel');if(p)p.innerHTML=
 
 async function boot(){
   css();panel();
-  const fab=document.createElement('button');fab.id='ownFab';fab.textContent='🏠 الملاك';fab.onclick=open;fab.style.display='none';document.body.appendChild(fab);
-  onAuthStateChanged(auth,async u=>{
-    if(!u){fab.style.display='none';return;}
-    try{const s=await getDoc(doc(db,'users',u.uid));ROLE=(s.data()||{}).role||'';fab.style.display=(ROLE==='superadmin')?'block':'none';}
-    catch(e){fab.style.display='none';}
-  });
 }
 
 async function open(){
