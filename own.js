@@ -10,7 +10,7 @@ const MON=['يناير','فبراير','مارس','أبريل','مايو','يو�
 const mAr=m=>MON[+String(m).slice(5,7)-1]+' '+String(m).slice(0,4);
 const unitLabel=u=>{const m=String(u||'').match(/^(\d+)-(\d+)$/);return m?(m[1]+m[2]):String(u||'');};
 const curMonth=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7);
-const refM=()=>{const a=(DATA.owns||[]).find(x=>x.status==='active');const f=(a&&a.from)?String(a.from).slice(0,7):'';const c=curMonth();return (f&&f>c)?f:c;};
+const refM=()=>{const a=((DATA&&DATA.owns)||[]).find(x=>x.status==='active');const f=(a&&a.from)?String(a.from).slice(0,7):'';const c=curMonth();return (f&&f>c)?f:c;};
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const HOZ='حوزة الجهاز';
 
@@ -64,24 +64,69 @@ async function boot(){
   css();panel();
 }
 
+let ALLD=[], ALLO=[], AOWN={};
+
 async function open(){
   const w=document.getElementById('ownWrap'); if(w) w.classList.add('on');
   render('<div class="ow-mut">جاري التحميل…</div>');
   try{
-    const d=await getDoc(doc(db,'settings','unitsIndex'));
-    IDX=(d.data()||{}).units||{};
-    const units=Object.keys(IDX).sort((a,b)=>unitLabel(a).localeCompare(unitLabel(b),'en'));
-    render(`<h3>الملاك وحوزة الجهاز</h3>
-     <select class="ow-in" id="ownSel"><option value="">— اختر الوحدة —</option>${units.map(u=>`<option value="${u}" ${u==='11-7'?'selected':''}>${isHoz(u)?('شقة '+unitLabel(u)+' — '+HOZ):('شقة '+unitLabel(u)+' — '+esc(IDX[u].name||''))}</option>`).join('')}</select>
-     <div id="ownBody"></div>`);
-    const sel=document.getElementById('ownSel');
-    if(sel){sel.onchange=e=>{if(e.target.value)loadUnit(e.target.value);}; if(sel.value)loadUnit(sel.value);}
+    const [ui,ow,du,od]=await Promise.all([
+      getDoc(doc(db,'settings','unitsIndex')),
+      getDocs(query(collection(db,'ownerships'),where('status','==','active'))),
+      getDocs(query(collection(db,'dues'),where('status','==','unpaid'))),
+      getDocs(query(collection(db,'orders'),where('status','==','new')))
+    ]);
+    IDX=(ui.data()||{}).units||{};
+    AOWN={};
+    ow.docs.map(x=>({id:x.id,...x.data()})).forEach(o=>{const u=o.unit;if(!u)return;const cur=AOWN[u];if(!cur||(o.seq||1)>(cur.seq||1))AOWN[u]=o;});
+    ALLD=du.docs.map(x=>({id:x.id,...x.data()}));
+    ALLO=od.docs.map(x=>({id:x.id,...x.data()}));
+    renderList('');
   }catch(e){render('<div class="ow-sum">خطأ: '+esc(e&&(e.code||e.message)||e)+'</div>');}
+}
+
+function unitOwed(u){
+  const own=AOWN[u], rm=refM();
+  if(!own){
+    const d=ALLD.filter(x=>x.unit===u&&x.month<=rm&&x.ownerName===HOZ).reduce((a,x)=>a+(+x.amount||0),0);
+    const o=ALLO.filter(x=>x.unit===u&&x.ownerName===HOZ).reduce((a,x)=>a+(+x.total||0),0);
+    return d+o;
+  }
+  const s=own.seq||1;
+  const d=ALLD.filter(x=>x.unit===u&&(x.seq||1)===s&&x.month<=rm&&x.ownerName!==HOZ).reduce((a,x)=>a+(+x.amount||0),0);
+  const o=ALLO.filter(x=>x.unit===u&&(x.seq||1)===s&&x.ownerName!==HOZ).reduce((a,x)=>a+(+x.total||0),0);
+  return d+o;
+}
+
+function renderList(q){
+  const qq=String(q==null?'':q).trim();
+  const units=Object.keys(IDX).sort((a,b)=>unitLabel(a).localeCompare(unitLabel(b),'en',{numeric:true}));
+  const shown=units.filter(u=>!qq||unitLabel(u).indexOf(qq)>=0||String(u).indexOf(qq)>=0);
+  const rows=shown.map(u=>{
+    const own=AOWN[u], owed=unitOwed(u);
+    const nm=own?String(own.ownerName||'').trim():'';
+    const who=nm||(isHoz(u)?HOZ:(String((IDX[u]||{}).name||'').trim()||'—'));
+    return `<div class="ow-card" data-u="${esc(u)}" style="cursor:pointer;margin:6px 0">
+      <div class="ow-row" style="border:0;align-items:center">
+        <div><b>شقة ${unitLabel(u)}</b><div class="ow-mut">${esc(who||'—')}${(own&&own.from)?(' · من '+esc(String(own.from).slice(0,10))):''}</div></div>
+        <div style="text-align:left">${owed>0?('<b style="color:#a3231b">'+money(owed)+'</b><div class="ow-mut">مديونية</div>'):'<span class="ow-mut">لا مديونية</span>'}</div>
+      </div>
+    </div>`;
+  }).join('');
+  render(`<h3>الملاك وحوزة الجهاز</h3>
+    <div class="ow-mut">${units.length} وحدة${qq?(' · ظاهر '+shown.length):''}</div>
+    <input class="ow-in" id="ownQ" placeholder="ابحث برقم الشقة (مثال: 117 أو 11-7)" value="${esc(qq)}">
+    <div id="ownList">${rows||'<div class="ow-mut">لا يوجد نتيجة</div>'}</div>
+    <button class="ow-btn ghost" id="ownClose" style="margin-top:8px">إغلاق</button>`);
+  const cl=document.getElementById('ownClose'); if(cl) cl.onclick=()=>{const w=document.getElementById('ownWrap'); if(w) w.classList.remove('on');};
+  const inp=document.getElementById('ownQ');
+  if(inp){ inp.oninput=ev=>{const v=ev.target.value;renderList(v);const i2=document.getElementById('ownQ');if(i2){i2.focus();try{i2.setSelectionRange(v.length,v.length);}catch(e){}}}; }
+  document.querySelectorAll('#ownList [data-u]').forEach(el=>{el.onclick=()=>loadUnit(el.getAttribute('data-u'));});
 }
 
 async function loadUnit(u){
   UNIT=u;PREVIEW=null;WIZ=null;
-  const b=document.getElementById('ownBody')||document.getElementById('ownPanel');
+  const b=document.getElementById('ownList')||document.getElementById('ownBody')||document.getElementById('ownPanel');
   if(b) b.innerHTML='<div class="ow-mut">جاري تحميل بيانات الوحدة…</div>';
   try{const di=await getDoc(doc(db,'settings','unitsIndex'));IDX=(di.data()||{}).units||{};}catch(e){}
   const [o,d,r,p]=await Promise.all([
@@ -124,6 +169,7 @@ function drawUnit(){
   }).join('');
   const fl=FLASH?('<div class="ow-sum" style="border-color:#0b6b53;background:#eef7f2">'+esc(FLASH)+'</div>'):''; FLASH='';
   render(`${fl}
+   <button class="ow-btn ghost" id="ownBack" style="margin-bottom:8px">→ القايمة</button>
    <h3>${unitTitle(u)}</h3>
    <div class="ow-card"><div class="ow-mut">الحالة</div>${state}</div>
    <div class="ow-card"><button class="ow-btn" id="ownChange">تغيير المالك</button></div>
@@ -131,6 +177,7 @@ function drawUnit(){
      <button class="ow-btn ghost" id="ownDocsBtn" style="margin-top:10px">عرض المستندات</button>
      <div id="ownDocs" style="display:none">${docsHtml()}</div></div>
    <button class="ow-btn ghost" onclick="document.getElementById('ownWrap').classList.remove('on')">إغلاق</button>`);
+  const bk=document.getElementById('ownBack'); if(bk) bk.onclick=()=>renderList('');
   const ch=document.getElementById('ownChange'); if(ch) ch.onclick=startWiz;
   const db2=document.getElementById('ownDocsBtn');
   if(db2) db2.onclick=()=>{const d=document.getElementById('ownDocs');if(!d)return;const on=d.style.display==='none';d.style.display=on?'block':'none';db2.textContent=on?'إخفاء المستندات':'عرض المستندات';};
