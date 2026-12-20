@@ -304,7 +304,14 @@ async function doApply(){
         b.set(doc(db,'dues',`${u}_${x.month}_${seq}`),{unit:u,month:x.month,amount:+x.amount||0,status:'unpaid',desc:x.desc||'رسوم شهرية',seq,ownerName:p.name,createdAt:Date.now(),batchType:'reissue',batchId:`sale_${u}_${seq}`});
       });
       DATA.dues.filter(x=>x.month>cm).forEach(x=>b.set(doc(db,'dues',x.id),{seq,ownerName:p.name},{merge:true}));
-      p.mand.forEach(mp=>b.set(doc(db,'orders',`${mp.id}_${u}_${seq}`),{pid:mp.id,pname:mp.name,kind:'base',unit:u,total:+mp.base||0,status:'new',ts:Date.now(),seq,ownerName:p.name}));
+      p.mand.forEach(mp=>{
+        const openHoz=(DATA.orders||[]).find(o=>o.pid===mp.id&&o.unit===u&&o.kind==='base'&&['paid','done','cancelled','transferred'].indexOf(o.status)<0&&(o.ownerName===HOZ||!o.seq));
+        if(openHoz){
+          b.set(doc(db,'orders',openHoz.id),{ownerName:p.name,seq},{merge:true});
+        }else{
+          b.set(doc(db,'orders',`${mp.id}_${u}_${seq}`),{pid:mp.id,pname:mp.name,kind:'base',unit:u,total:+mp.base||0,status:'new',ts:Date.now(),seq,ownerName:p.name});
+        }
+      });
       b.set(doc(db,'ownerships',`${u}_${seq}`),{unit:u,seq,ownerUid:'',ownerName:p.name,from:p.date,to:null,status:'active',reason:'purchase',by:uid,at:now});
       const ni=Object.assign({},IDX); ni[u]={seq,name:p.name,from:p.date,state:'active'};
       b.set(doc(db,'settings','unitsIndex'),{units:ni,updatedAt:Date.now(),updatedBy:uid},{merge:true});
