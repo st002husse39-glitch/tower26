@@ -226,7 +226,7 @@ function validCounterUpdate(pollId) {
       && request.auth.uid == uid
       && request.resource.data.diff(resource.data)
         .affectedKeys()
-        .hasOnly(['tokens'])
+        .hasOnly(['tokens', 'deadTokens'])
     );
 
   allow delete: if isSuperAdmin();
@@ -842,9 +842,9 @@ match /expenses/{id} {
         && request.resource.data.actorName is string
         && request.resource.data.actorName.size() <= 100
         && request.resource.data.action in [
-          'expense_approved', 'expense_rejected', 'expense_reset', 'due_reset'
+          'expense_approved', 'expense_rejected', 'expense_reset', 'due_reset', 'push_token_dead', 'push_token_renew_failed'
         ]
-        && request.resource.data.kind in ['expense', 'due']
+        && request.resource.data.kind in ['expense', 'due', 'push']
         && request.resource.data.targetId is string
         && request.resource.data.targetId.size() <= 200
         && request.resource.data.summary is string
