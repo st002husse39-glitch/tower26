@@ -226,7 +226,7 @@ function validCounterUpdate(pollId) {
       && request.auth.uid == uid
       && request.resource.data.diff(resource.data)
         .affectedKeys()
-        .hasOnly(['tokens', 'deadTokens'])
+        .hasOnly(['tokens','updatedAt','deadTokens'])
     );
 
   allow delete: if isSuperAdmin();
@@ -246,6 +246,10 @@ function validCounterUpdate(pollId) {
 
   // مستند أسماء السكان: قراءة فقط للمدير والسوبر أدمن، لشاشة السكان.
   allow read: if id == 'residents' && isAdmin();
+
+  // فهرس الملاك: قراءة للمدير والسوبر أدمن، وكتابة للسوبر يوزر فقط.
+  allow read: if id == 'unitsIndex' && isAdmin();
+  allow write: if id == 'unitsIndex' && isSuperAdmin();
 
   // إعدادات الدفع: مدير أو سوبر أدمن.
   allow create, update: if id == 'pay'
@@ -323,13 +327,20 @@ match /projects/{id} {
   allow read: if member();
   allow create, update, delete: if isSuperAdmin();
 }
+// فترات الملكية: قراءة للمدير والسوبر يوزر، وكتابة للسوبر يوزر فقط.
+match /ownerships/{id} {
+  allow read: if isAdmin();
+  allow create, update: if isSuperAdmin();
+  allow delete: if false;
+}
+
     // تكاليف المشاريع: حساب منفصل عن الصندوق. القراءة للمدير والسوبر يوزر، والكتابة للسوبر يوزر فقط.
     match /projectCosts/{id} {
       allow read: if isAdmin();
 
       allow create: if isSuperAdmin()
         && request.resource.data.keys().hasAll(['pid','title','amount','status','createdAt'])
-        && request.resource.data.keys().hasOnly(['pid','title','supplier','amount','status','paidAt','note','createdAt'])
+        && request.resource.data.keys().hasOnly(['pid','title','supplier','amount','status','paidAt','note','createdAt','updatedAt'])
         && request.resource.data.pid is string
         && request.resource.data.pid.size() > 0
         && request.resource.data.pid.size() <= 100
@@ -346,7 +357,7 @@ match /projects/{id} {
         && request.resource.data.createdAt is number;
 
       allow update: if isSuperAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','supplier','amount','status','paidAt','note','ledgerRevision'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','supplier','amount','status','paidAt','note','ledgerRevision','updatedAt'])
         && stableOrNext('ledgerRevision', resource.data.amount != request.resource.data.amount)
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0
@@ -489,18 +500,33 @@ match /pollFeedback/{fid} {
         'payMethod',
         'updatedAt',
         'deleted',
-        'deletedAt'
+        'deletedAt',
+        'receiptBy',
+        'receiptByRole',
+        'seq',
+        'ownerName',
+        'transferredTo',
+        'transferredAt'
       ])
     &&
     request.resource.data.status in [
       'unpaid',
       'pending',
       'paid',
-      'deleted'
+      'deleted',
+      'transferred'
     ]
     && receiptWithinLimitIfChanged()
     && stableOrNext('reviewCycle', resource.data.status == 'paid' && request.resource.data.status == 'pending')
     && stableOrNext('receiptCycle', resource.data.status == 'pending' && request.resource.data.status == 'unpaid' || resource.data.status == 'paid' && request.resource.data.status == 'pending')
+    // إيصال رفعه الساكن (أو دفعة قديمة بدون حقل): الاعتماد لأمين الصندوق فقط
+    && (
+      request.resource.data.status != 'paid'
+      || (('receiptByRole' in resource.data) && resource.data.receiptByRole == 'admin')
+    )
+    && (request.resource.data.status != 'paid' || resource.data.status != 'paid')
+    && (request.resource.data.status == 'unpaid' || !('receiptBy' in resource.data) || request.resource.data.receiptBy == resource.data.receiptBy)
+    && (request.resource.data.status == 'unpaid' || !('receiptByRole' in resource.data) || request.resource.data.receiptByRole == resource.data.receiptByRole)
     && validConfirmLog();
 
   // المدير العادي يستطيع مراجعة الإيصال:
@@ -529,16 +555,25 @@ match /pollFeedback/{fid} {
         'payMethod',
         'updatedAt',
         'deleted',
-        'deletedAt'
+        'deletedAt',
+        'receiptBy',
+        'receiptByRole'
       ])
     &&
     request.resource.data.status in [
       'unpaid',
       'paid'
     ]
+    && (!('receipt' in request.resource.data) || (('receipt' in resource.data) && request.resource.data.receipt == resource.data.receipt))
+    && (!('receiptByRole' in resource.data) || resource.data.receiptByRole != 'admin')
+    && (!('receiptBy' in resource.data) || resource.data.receiptBy != request.auth.uid)
     && receiptWithinLimitIfChanged()
     && stableOrNext('receiptCycle', resource.data.status == 'pending' && request.resource.data.status == 'unpaid')
+    && (request.resource.data.status != 'paid' || resource.data.status != 'paid')
+    && (request.resource.data.status == 'unpaid' || !('receiptBy' in resource.data) || request.resource.data.receiptBy == resource.data.receiptBy)
+    && (request.resource.data.status == 'unpaid' || !('receiptByRole' in resource.data) || request.resource.data.receiptByRole == resource.data.receiptByRole)
     && validConfirmLog();
+
 
   // الساكن يستطيع رفع إيصال رسوم وحدته فقط.
   allow update: if member()
@@ -554,8 +589,12 @@ match /pollFeedback/{fid} {
         'receipt',
         'note',
         'payMethod',
-        'updatedAt'
+        'updatedAt',
+        'receiptBy',
+        'receiptByRole'
       ])
+    && (!('receiptBy' in request.resource.data) || request.resource.data.receiptBy == request.auth.uid)
+    && (!('receiptByRole' in request.resource.data) || request.resource.data.receiptByRole == 'user')
     &&
     request.resource.data.status == 'pending'
     && (
@@ -568,6 +607,9 @@ match /pollFeedback/{fid} {
         && validPendingReceipt(request.resource.data)
       )
     )
+    && (request.resource.data.status != 'paid' || resource.data.status != 'paid')
+    && (request.resource.data.status == 'unpaid' || !('receiptBy' in resource.data) || request.resource.data.receiptBy == resource.data.receiptBy)
+    && (request.resource.data.status == 'unpaid' || !('receiptByRole' in resource.data) || request.resource.data.receiptByRole == resource.data.receiptByRole)
     && (
       !('note' in request.resource.data)
       || (request.resource.data.note is string && request.resource.data.note.size() <= 500)
@@ -649,7 +691,10 @@ match /pollFeedback/{fid} {
         'paidAt',
         'doneAt',
         'payMethod',
-        'ledgerRevision'
+        'ledgerRevision',
+        'updatedAt',
+        'ownerName',
+        'seq'
       ])
     &&
     request.resource.data.status in [
@@ -659,6 +704,13 @@ match /pollFeedback/{fid} {
       'done'
     ]
     && stableOrNext('ledgerRevision', resource.data.status != request.resource.data.status)
+    && (
+      request.resource.data.status != 'paid'
+      || (('receiptByRole' in resource.data) && resource.data.receiptByRole == 'admin')
+    )
+    && (request.resource.data.status != 'paid' || resource.data.status != 'paid')
+    && (request.resource.data.status == 'unpaid' || !('receiptBy' in resource.data) || request.resource.data.receiptBy == resource.data.receiptBy)
+    && (request.resource.data.status == 'unpaid' || !('receiptByRole' in resource.data) || request.resource.data.receiptByRole == resource.data.receiptByRole)
     && receiptWithinLimitIfChanged();
 
   // المدير العادي يستطيع فقط مراجعة حالة الطلب.
@@ -673,7 +725,8 @@ match /pollFeedback/{fid} {
         'paidAt',
         'doneAt',
         'payMethod',
-        'ledgerRevision'
+        'ledgerRevision',
+        'updatedAt'
       ])
     &&
     (
@@ -696,7 +749,14 @@ match /pollFeedback/{fid} {
       )
     )
     && stableOrNext('ledgerRevision', resource.data.status != request.resource.data.status)
+    && (!('receipt' in request.resource.data) || (('receipt' in resource.data) && request.resource.data.receipt == resource.data.receipt))
+    && (!('receiptByRole' in resource.data) || resource.data.receiptByRole != 'admin')
+    && (!('receiptBy' in resource.data) || resource.data.receiptBy != request.auth.uid)
+    && (request.resource.data.status != 'paid' || resource.data.status != 'paid')
+    && (request.resource.data.status == 'unpaid' || !('receiptBy' in resource.data) || request.resource.data.receiptBy == resource.data.receiptBy)
+    && (request.resource.data.status == 'unpaid' || !('receiptByRole' in resource.data) || request.resource.data.receiptByRole == resource.data.receiptByRole)
     && receiptWithinLimitIfChanged();
+
 
   // الساكن يستطيع تعديل طلبه أثناء كونه مسودة
   // أو إرسال الإيصال وتحويله إلى قيد المراجعة.
@@ -714,8 +774,13 @@ match /pollFeedback/{fid} {
         'total',
         'status',
         'receipt',
-        'payMethod'
+        'payMethod',
+        'updatedAt',
+        'receiptBy',
+        'receiptByRole'
       ])
+    && (!('receiptBy' in request.resource.data) || request.resource.data.receiptBy == request.auth.uid)
+    && (!('receiptByRole' in request.resource.data) || request.resource.data.receiptByRole == 'user')
     && request.resource.data.items is list
     && request.resource.data.items.size() <= 50
     && request.resource.data.total is number
@@ -729,6 +794,9 @@ match /pollFeedback/{fid} {
       )
     )
     && validOptionalReceipt(request.resource.data)
+    && (request.resource.data.status != 'paid' || resource.data.status != 'paid')
+    && (request.resource.data.status == 'unpaid' || !('receiptBy' in resource.data) || request.resource.data.receiptBy == resource.data.receiptBy)
+    && (request.resource.data.status == 'unpaid' || !('receiptByRole' in resource.data) || request.resource.data.receiptByRole == resource.data.receiptByRole)
     &&
     (
       request.resource.data.status == 'draft'
@@ -842,7 +910,8 @@ match /expenses/{id} {
         && request.resource.data.actorName is string
         && request.resource.data.actorName.size() <= 100
         && request.resource.data.action in [
-          'expense_approved', 'expense_rejected', 'expense_reset', 'due_reset', 'push_token_dead', 'push_token_renew_failed'
+          'expense_approved', 'expense_rejected', 'expense_reset', 'due_reset',
+          'push_token_dead', 'push_token_renew_failed'
         ]
         && request.resource.data.kind in ['expense', 'due', 'push']
         && request.resource.data.targetId is string
@@ -855,22 +924,8 @@ match /expenses/{id} {
 
     // سجل الحركات (ledger): إضافة فقط، لا تعديل ولا حذف، وما بيتمسحش مع الاسترجاع
     match /ledger/{id} {
-      // v68: الساكن يكتب سطر رفع إيصال أو مطالبة كاش لوحدته فقط، والقيمة تفضل في مستند الرسم
-      function residentDueLog() {
-        return signed() && hasProfile()
-          && request.resource.data.kind in ['due_receipt_upload', 'due_claim_cash']
-          && request.resource.data.by == request.auth.uid
-          && request.resource.data.unit == get(/databases/$(d)/documents/users/$(request.auth.uid)).data.unit
-          && request.resource.data.amount == 0
-          && request.resource.data.at == request.time
-          && request.resource.data.keys().hasOnly(['at','kind','ref','unit','month','amount','by','byName','v'])
-          && request.resource.data.ref is string && request.resource.data.ref.size() <= 200
-          && request.resource.data.month is string && request.resource.data.month.size() <= 20
-          && request.resource.data.byName is string && request.resource.data.byName.size() <= 100
-          && request.resource.data.v is string && request.resource.data.v.size() <= 10;
-      }
       allow read: if signed() && (isAdmin() || resource.data.by == request.auth.uid);
-      allow create: if residentDueLog() || (isAdmin()
+      allow create: if isAdmin()
         && request.resource.data.keys().hasOnly(['at','kind','ref','unit','month','amount','by','byName','final','idem','v'])
         && request.resource.data.by == request.auth.uid
         && request.resource.data.at == request.time
@@ -878,7 +933,7 @@ match /expenses/{id} {
         && request.resource.data.kind.size() <= 40
         && request.resource.data.ref is string
         && request.resource.data.ref.size() <= 200
-        && request.resource.data.final is map);
+        && request.resource.data.final is map;
       allow update, delete: if false;
     }
 
@@ -928,7 +983,7 @@ match /expenses/{id} {
           'title', 'body', 'uid', 'unit', 'status', 'date', 'ts'
         ])
         && request.resource.data.keys().hasOnly([
-          'title', 'body', 'uid', 'unit', 'status', 'date', 'ts'
+          'title', 'body', 'uid', 'unit', 'status', 'date', 'ts', 'updatedAt'
         ])
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0
