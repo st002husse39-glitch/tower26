@@ -2,12 +2,15 @@
 const ACK_URL = 'https://script.google.com/macros/s/AKfycbyav0zaCFaS--W-1Rmyy_fWEsqwTtwYgn4BXNhIsPrq7jTYl1Imv6AMUSbNxMMTHBv7/exec';
 self.addEventListener('push', function (e) {
   try {
+    var raw = '';
+    try { raw = e.data ? e.data.text() : ''; } catch (_) { raw = ''; }
     var d = null;
-    try { d = e.data ? e.data.json() : null; } catch (_) { d = null; }
+    try { d = raw ? JSON.parse(raw) : null; } catch (_) { d = null; }
     var dd = (d && d.data) || {};
     var sid = String(dd.sid || ''), dev = String(dd.dev || '');
-    if (!sid || !dev) return;
-    var body = JSON.stringify({ ack: 1, sid: sid, dev: dev, at: Date.now() });
+    var body = (sid && dev)
+      ? JSON.stringify({ ack: 1, sid: sid, dev: dev, at: Date.now() })
+      : JSON.stringify({ probe: 1, at: Date.now(), len: raw.length, hasData: !!(d && d.data), keys: d ? Object.keys(d).slice(0, 8) : [] });
     e.waitUntil(fetch(ACK_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body, keepalive: true }).catch(function () {}));
   } catch (_) {}
 });
@@ -45,7 +48,7 @@ self.addEventListener('pushsubscriptionchange', function (e) {
   }));
 });
 
-const C = 't26-shell-v6';
+const C = 't26-shell-v7';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys()
