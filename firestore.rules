@@ -226,7 +226,7 @@ function validCounterUpdate(pollId) {
       && request.auth.uid == uid
       && request.resource.data.diff(resource.data)
         .affectedKeys()
-        .hasOnly(['tokens'])
+        .hasOnly(['tokens', 'deadTokens'])
     );
 
   allow delete: if isSuperAdmin();
