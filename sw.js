@@ -1,3 +1,17 @@
+// v111: إثبات وصول — إشارة من الجهاز بعد استلام الرسالة (بتتسجل عندنا كوقت استلام)
+const ACK_URL = 'https://script.google.com/macros/s/AKfycbyav0zaCFaS--W-1Rmyy_fWEsqwTtwYgn4BXNhIsPrq7jTYl1Imv6AMUSbNxMMTHBv7/exec';
+self.addEventListener('push', function (e) {
+  try {
+    var d = null;
+    try { d = e.data ? e.data.json() : null; } catch (_) { d = null; }
+    var dd = (d && d.data) || {};
+    var sid = String(dd.sid || ''), dev = String(dd.dev || '');
+    if (!sid || !dev) return;
+    var body = JSON.stringify({ ack: 1, sid: sid, dev: dev, at: Date.now() });
+    e.waitUntil(fetch(ACK_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body, keepalive: true }).catch(function () {}));
+  } catch (_) {}
+});
+
 // عامل الخدمة الوحيد على نطاق الجذر: كاش التطبيق + إشعارات FCM
 importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js');
@@ -15,6 +29,8 @@ messaging.onBackgroundMessage(function (payload) {
   // ممنوع showNotification هنا: بيخلي نفس الدفع يظهر إشعارين.
   return;
 });
+
+
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
   const link = (e.notification.data && e.notification.data.link) || '/';
@@ -29,7 +45,7 @@ self.addEventListener('pushsubscriptionchange', function (e) {
   }));
 });
 
-const C = 't26-shell-v5';
+const C = 't26-shell-v6';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys()
