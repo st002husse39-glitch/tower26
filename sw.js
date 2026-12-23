@@ -8,10 +8,22 @@ self.addEventListener('push', function (e) {
     try { d = raw ? JSON.parse(raw) : null; } catch (_) { d = null; }
     var dd = (d && d.data) || {};
     var sid = String(dd.sid || ''), dev = String(dd.dev || '');
+    var jobs = [];
+    // v113: الرسالة بقت data-only (فيها nid) والـSW بيرسم الإشعار بنفسه.
+    // الرسائل القديمة (فيها notification) بيسيبها للمتصفح — ممنوع نرسمها هنا عشان مايبقاش فيه إشعارين.
+    if (dd.nid) {
+      var nTitle = String(dd.title || 'برج 26'), nBody = String(dd.body || '');
+      if (nTitle || nBody) jobs.push(self.registration.showNotification(nTitle, {
+        body: nBody, tag: String(dd.tag || sid || ('t26_' + Date.now())), renotify: true,
+        dir: 'rtl', lang: 'ar', icon: dd.icon || undefined, badge: dd.badge || undefined,
+        data: { link: String(dd.link || './') }
+      }).catch(function () {}));
+    }
     var body = (sid && dev)
       ? JSON.stringify({ ack: 1, sid: sid, dev: dev, at: Date.now() })
       : JSON.stringify({ probe: 1, at: Date.now(), len: raw.length, hasData: !!(d && d.data), keys: d ? Object.keys(d).slice(0, 8) : [] });
-    e.waitUntil(fetch(ACK_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body, keepalive: true }).catch(function () {}));
+    jobs.push(fetch(ACK_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body, keepalive: true }).catch(function () {}));
+    e.waitUntil(Promise.all(jobs));
   } catch (_) {}
 });
 
