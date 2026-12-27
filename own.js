@@ -10,9 +10,10 @@ const MON=['يناير','فبراير','مارس','أبريل','مايو','يو�
 const mAr=m=>MON[+String(m).slice(5,7)-1]+' '+String(m).slice(0,4);
 const unitLabel=u=>{const m=String(u||'').match(/^(\d+)-(\d+)$/);return m?(m[1]+m[2]):String(u||'');};
 const curMonth=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7);
-const refM=()=>{const a=((DATA&&DATA.owns)||[]).find(x=>x.status==='active');const f=(a&&a.from)?String(a.from).slice(0,7):'';const c=curMonth();return (f&&f>c)?f:c;};
+const refM=()=>{const a=actOf();const f=(a&&a.from)?String(a.from).slice(0,7):'';const c=curMonth();return (f&&f>c)?f:c;};
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const HOZ='حوزة الجهاز';
+const actOf=()=>((DATA&&DATA.owns)||[]).find(x=>x.status==='active'&&String(x.ownerName||'').trim());
 
 let IDX={}, UNIT=null, DATA=null, PREVIEW=null, SHOW_HOZ=false;
 
@@ -159,7 +160,7 @@ function docsHtml(){
 }
 
 function drawUnit(){
-  const u=UNIT, act=DATA.owns.find(x=>x.status==='active');
+  const u=UNIT, act=actOf();
   const seq=act?seqOf(act):(DATA.owns.length?Math.max.apply(null,DATA.owns.map(seqOf)):0);
   const state = act
     ? `<div><b>${esc(act.ownerName)}</b> · من ${esc(act.from)}</div><div class="ow-mut">دفع ${money(paidOf(seq))} · عليه ${money(dueOf(seq))}</div>`
@@ -197,11 +198,11 @@ function renderWiz(){
        <div id="wMsg" class="ow-sum" style="display:none"></div></div>
      <button class="ow-btn ghost" id="wBack">رجوع</button>`);
     document.getElementById('wYes').onclick=()=>{
-      if(DATA.owns.find(x=>x.status==='active')){wErr('الشقة عليها مالك حالي — اقفله الأول');return;}
+      if(actOf()){wErr('الشقة عليها مالك حالي — اقفله الأول');return;}
       w.kind='sale';w.step=2;renderWiz();
     };
     document.getElementById('wNo').onclick=()=>{
-      if(!DATA.owns.find(x=>x.status==='active')){wErr('الوحدة أصلاً بلا مالك مسجل');return;}
+      if(!actOf()){wErr('الوحدة أصلاً بلا مالك مسجل');return;}
       w.kind='close';w.step=2;renderWiz();
     };
     document.getElementById('wBack').onclick=drawUnit;
@@ -218,7 +219,7 @@ function renderWiz(){
       const d=document.getElementById('wDate').value||today();
       if(String(d)>today()){wErr('التاريخ ما ينفعش يكون في المستقبل');return;}
       if(w.kind==='close'){
-        const act=DATA.owns.find(x=>x.status==='active');
+        const act=actOf();
         if(!act){wErr('الوحدة أصلاً بلا مالك مسجل');return;}
         if(String(d)<String(act.from||'')){wErr('تاريخ التقفيل لازم يكون بعد تاريخ بداية المالك');return;}
       }
@@ -259,7 +260,7 @@ function renderWiz(){
             <div class="ow-row"><div>المشاريع الإجبارية (${mand.length})</div><div>${money(projTotal)}</div></div>
             <div class="ow-row"><div><b>الإجمالي</b></div><div><b>${money(duesTotal+projTotal)}</b></div></div>`;
     }else{
-      const act=DATA.owns.find(x=>x.status==='active');
+      const act=actOf();
       const unpaid=DATA.dues.filter(x=>x.status==='unpaid'||x.status==='pending').reduce((a,x)=>a+(+x.amount||0),0);
       const openOrders=DATA.orders.filter(o=>['paid','done','cancelled','transferred'].indexOf(o.status)<0).reduce((a,o)=>a+(+o.total||0),0);
       body=`<div class="ow-row"><div>هيتقفل: ${esc(act?act.ownerName:'—')} بتاريخ ${esc(w.date)}</div><div></div></div>
@@ -282,7 +283,7 @@ async function doApply(){
   const btn=document.getElementById('wGo'); if(btn){btn.disabled=true;btn.textContent='جاري التنفيذ…';}
   try{
     if(p.kind==='close'){
-      const act=DATA.owns.find(x=>x.status==='active');
+      const act=actOf();
       const seq=act?seqOf(act):1;
       const b=writeBatch(db), now=new Date().toISOString(), uid=auth.currentUser.uid;
       b.set(doc(db,'ownerships',`${u}_${seq}`),{to:p.date,status:'ended',reason:'handover_to_state',by:uid,at:now},{merge:true});
