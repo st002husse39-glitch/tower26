@@ -67,8 +67,36 @@ self.addEventListener('activate', e => e.waitUntil(
     .then(ks => Promise.all(ks.filter(k => k.indexOf('t26-shell-') === 0 && k !== C).map(k => caches.delete(k))))
     .then(() => clients.claim())
 ));
+// v114: استقبال صورة الإيصال من شير شيت أندرويد (Web Share Target)
+const SHARE_CACHE = 't26-share-v1';
+function shareTargetPath() {
+  try { return new URL('share-target', self.registration.scope).pathname; }
+  catch (x) { return '/tower26/share-target'; }
+}
 self.addEventListener('fetch', e => {
   const r = e.request;
+  if (r.method === 'POST') {
+    let su = null;
+    try { su = new URL(r.url); } catch (x) { su = null; }
+    if (su && su.origin === location.origin && su.pathname === shareTargetPath()) {
+      e.respondWith((async () => {
+        const go = q => Response.redirect(new URL('./?share=' + q, self.registration.scope).href, 303);
+        try {
+          const fd = await r.formData();
+          const f = fd.get('receipt') || (fd.getAll('receipt') || [])[0];
+          if (!f || !f.size) return go('empty');
+          if (f.size > 12 * 1024 * 1024) return go('big');
+          const key = 'share-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+          const c = await caches.open(SHARE_CACHE);
+          await c.put(new URL('__share/' + key, self.registration.scope).href,
+            new Response(f, { headers: { 'content-type': f.type || 'image/jpeg' } }));
+          return go(key);
+        } catch (err) { return go('err'); }
+      })());
+      return;
+    }
+    return;
+  }
   if (r.method !== 'GET') return;
   const u = new URL(r.url);
   if (u.origin !== location.origin && u.hostname !== 'www.gstatic.com') return;
