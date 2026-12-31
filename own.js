@@ -1,5 +1,5 @@
 import {getApps} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getFirestore,doc,getDoc,collection,query,where,getDocs,writeBatch,serverTimestamp,setDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,doc,getDoc,collection,query,where,getDocs,writeBatch,runTransaction,serverTimestamp,setDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {getAuth} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 const app=getApps()[0], db=getFirestore(app), auth=getAuth(app);
@@ -281,49 +281,83 @@ function renderWiz(){
 async function doApply(){
   const p=PREVIEW,u=UNIT; if(!p) return;
   const btn=document.getElementById('wGo'); if(btn){btn.disabled=true;btn.textContent='جاري التنفيذ…';}
+  const uid=auth.currentUser.uid, now=new Date().toISOString(), cm=String(p.date).slice(0,7);
   try{
-    if(p.kind==='close'){
-      const act=actOf();
-      const seq=act?seqOf(act):1;
-      const b=writeBatch(db), now=new Date().toISOString(), uid=auth.currentUser.uid;
-      b.set(doc(db,'ownerships',`${u}_${seq}`),{to:p.date,status:'ended',reason:'handover_to_state',by:uid,at:now},{merge:true});
-      DATA.dues.filter(x=>x.status==='unpaid'||x.status==='pending').forEach(x=>b.set(doc(db,'dues',x.id),{ownerName:HOZ,seq:null},{merge:true}));
-      DATA.orders.filter(o=>['paid','done','cancelled','transferred'].indexOf(o.status)<0).forEach(o=>b.set(doc(db,'orders',o.id),{ownerName:HOZ,seq:null},{merge:true}));
-      const ni=Object.assign({},IDX); ni[u]={seq:seq,name:'',from:p.date,state:'hoz'};
-      b.set(doc(db,'settings','unitsIndex'),{units:ni,updatedAt:Date.now(),updatedBy:uid},{merge:true});
-      b.set(doc(db,'ledger',`handover_to_state:${u}:${seq}:${Date.now()}`),{idem:`handover_to_state:${u}:${seq}:${Date.now()}`,kind:'handover_to_state',ref:`ownerships/${u}_${seq}`,unit:u,by:uid,at:serverTimestamp(),final:{unit:u,seq,from:p.date}});
-      await b.commit();
-      await syncResident(u,{name:'',ownerName:'',ownerPhone:'',contactPhone:'',tenantName:'',tenantPhone:''});
-      FLASH='✅ تم تقفيل المالك وتسليم شقة '+unitLabel(u)+' لـ'+HOZ+' بتاريخ '+p.date;
-    }else{
-      const lastSeq=DATA.owns.length?Math.max.apply(null,DATA.owns.map(seqOf)):0;
-      const seq=lastSeq+1, cm=String(p.date).slice(0,7);
+    await runTransaction(db,async tx=>{
+      const idxRef=doc(db,'settings','unitsIndex');
+      const idxSnap=await tx.get(idxRef);
+      const idxUnits=(idxSnap.exists()?(idxSnap.data()||{}).units:null)||{};
+      const cur=idxUnits[u]||{}, curSeq=+cur.seq||0, curName=String(cur.name||'').trim();
+      if(p.kind==='close'){
+        const act=actOf();
+        const seq=curSeq||(act?seqOf(act):(DATA.owns.length?Math.max.apply(null,DATA.owns.map(seqOf)):1));
+        const ownRef=doc(db,'ownerships',`${u}_${seq}`);
+        const ownSnap=await tx.get(ownRef);
+        const ownCur=ownSnap.exists()?(ownSnap.data()||{}):null;
+        if(ownCur&&ownCur.status==='ended') throw new Error('الوحدة دي اتقفلت بالفعل — حدّث الشاشة قبل ما تحاول تاني');
+        if(!curSeq&&!ownCur) throw new Error('الوحدة أصلاً بلا مالك مسجل');
+        const ni=Object.assign({},idxUnits); ni[u]={seq:seq,name:'',from:p.date,state:'hoz'};
+        tx.set(ownRef,{to:p.date,status:'ended',reason:'handover_to_state',by:uid,at:now},{merge:true});
+        DATA.dues.filter(x=>x.status==='unpaid'||x.status==='pending').forEach(x=>tx.set(doc(db,'dues',x.id),{ownerName:HOZ,seq:null},{merge:true}));
+        DATA.orders.filter(o=>['paid','done','cancelled','transferred'].indexOf(o.status)<0).forEach(o=>tx.set(doc(db,'orders',o.id),{ownerName:HOZ,seq:null},{merge:true}));
+        tx.set(idxRef,{units:ni,updatedAt:Date.now(),updatedBy:uid},{merge:true});
+        tx.set(doc(db,'ledger',`handover_to_state:${u}:${seq}:${Date.now()}`),{idem:`handover_to_state:${u}:${seq}:${Date.now()}`,kind:'handover_to_state',ref:`ownerships/${u}_${seq}`,unit:u,by:uid,at:serverTimestamp(),final:{unit:u,seq,from:p.date}});
+        return;
+      }
+      if(curName) throw new Error('الوحدة دي اتسجلت بالفعل لـ'+curName+' — حدّث الشاشة قبل ما تحاول تاني');
+      const seq=curSeq+1;
+      const ownRef=doc(db,'ownerships',`${u}_${seq}`);
+      const ownSnap=await tx.get(ownRef);
+      if(ownSnap.exists()) throw new Error('الوحدة دي اتسجلت بالفعل — حدّث الشاشة قبل ما تحاول تاني');
       const months=DATA.dues.filter(x=>x.month<=cm);
-      const b=writeBatch(db), now=new Date().toISOString(), uid=auth.currentUser.uid;
       months.forEach(x=>{
-        if(x.status==='unpaid'||x.status==='pending') b.set(doc(db,'dues',x.id),{status:'transferred',transferredTo:`${u}_${seq}`,transferredAt:now},{merge:true});
-        b.set(doc(db,'dues',`${u}_${x.month}_${seq}`),{unit:u,month:x.month,amount:+x.amount||0,status:'unpaid',desc:x.desc||'رسوم شهرية',seq,ownerName:p.name,createdAt:Date.now(),batchType:'reissue',batchId:`sale_${u}_${seq}`});
+        if(x.status==='unpaid'||x.status==='pending') tx.set(doc(db,'dues',x.id),{status:'transferred',transferredTo:`${u}_${seq}`,transferredAt:now},{merge:true});
+        tx.set(doc(db,'dues',`${u}_${x.month}_${seq}`),{unit:u,month:x.month,amount:+x.amount||0,status:'unpaid',desc:x.desc||'رسوم شهرية',seq,ownerName:p.name,createdAt:Date.now(),batchType:'reissue',batchId:`sale_${u}_${seq}`});
       });
-      DATA.dues.filter(x=>x.month>cm).forEach(x=>b.set(doc(db,'dues',x.id),{seq,ownerName:p.name},{merge:true}));
+      DATA.dues.filter(x=>x.month>cm).forEach(x=>tx.set(doc(db,'dues',x.id),{seq,ownerName:p.name},{merge:true}));
       p.mand.forEach(mp=>{
         const openHoz=(DATA.orders||[]).find(o=>o.pid===mp.id&&o.unit===u&&o.kind==='base'&&['paid','done','cancelled','transferred'].indexOf(o.status)<0&&(o.ownerName===HOZ||!o.seq));
         if(openHoz){
-          b.set(doc(db,'orders',openHoz.id),{ownerName:p.name,seq},{merge:true});
+          tx.set(doc(db,'orders',openHoz.id),{ownerName:p.name,seq},{merge:true});
         }else{
-          b.set(doc(db,'orders',`${mp.id}_${u}_${seq}`),{pid:mp.id,pname:mp.name,kind:'base',unit:u,total:+mp.base||0,status:'new',ts:Date.now(),seq,ownerName:p.name});
+          tx.set(doc(db,'orders',`${mp.id}_${u}_${seq}`),{pid:mp.id,pname:mp.name,kind:'base',unit:u,total:+mp.base||0,status:'new',ts:Date.now(),seq,ownerName:p.name});
         }
       });
-      b.set(doc(db,'ownerships',`${u}_${seq}`),{unit:u,seq,ownerUid:'',ownerName:p.name,from:p.date,to:null,status:'active',reason:'purchase',by:uid,at:now});
-      const ni=Object.assign({},IDX); ni[u]={seq,name:p.name,from:p.date,state:'active'};
-      b.set(doc(db,'settings','unitsIndex'),{units:ni,updatedAt:Date.now(),updatedBy:uid},{merge:true});
-      b.set(doc(db,'ledger',`owner_registered:${u}:${seq}:${Date.now()}`),{idem:`owner_registered:${u}:${seq}:${Date.now()}`,kind:'owner_registered',ref:`ownerships/${u}_${seq}`,unit:u,by:uid,at:serverTimestamp(),final:{unit:u,seq,from:p.date}});
-      await b.commit();
+      tx.set(ownRef,{unit:u,seq,ownerUid:'',ownerName:p.name,from:p.date,to:null,status:'active',reason:'purchase',by:uid,at:now});
+      const ni=Object.assign({},idxUnits); ni[u]={seq,name:p.name,from:p.date,state:'active'};
+      tx.set(idxRef,{units:ni,updatedAt:Date.now(),updatedBy:uid},{merge:true});
+      tx.set(doc(db,'ledger',`owner_registered:${u}:${seq}:${Date.now()}`),{idem:`owner_registered:${u}:${seq}:${Date.now()}`,kind:'owner_registered',ref:`ownerships/${u}_${seq}`,unit:u,by:uid,at:serverTimestamp(),final:{unit:u,seq,from:p.date}});
+    });
+    if(p.kind==='close'){
+      await syncResident(u,{name:'',ownerName:'',ownerPhone:'',contactPhone:'',tenantName:'',tenantPhone:''});
+      FLASH='✅ تم تقفيل المالك وتسليم شقة '+unitLabel(u)+' لـ'+HOZ+' بتاريخ '+p.date;
+    }else{
       const rf={name:p.name,ownerName:p.name}; if(p.phone){rf.ownerPhone=p.phone;rf.contactPhone=p.phone;}
       await syncResident(u,rf);
       FLASH='✅ تم تسجيل مالك جديد ('+p.name+') على شقة '+unitLabel(u)+' بتاريخ '+p.date;
     }
   }catch(e){
     const m=String(e&&(e.code||e.message)||e);
+    if(m.indexOf('بالفعل')>=0||m.indexOf('بلا مالك مسجل')>=0){
+      const box=document.getElementById('wMsg');
+      if(box){box.style.display='block';box.textContent=m;}
+      const b2=document.getElementById('wGo'); if(b2){b2.disabled=false;b2.textContent='تأكيد';}
+      return;
+    }
+    let landed=false;
+    try{
+      const idx=await getDoc(doc(db,'settings','unitsIndex'));
+      const cur=((idx.exists()?(idx.data()||{}).units:null)||{})[u]||{};
+      if(p.kind==='sale') landed=(cur.state==='active'&&String(cur.name||'').trim()===String(p.name||'').trim()&&String(cur.from||'')===String(p.date||''));
+      else landed=(cur.state==='hoz'&&String(cur.from||'')===String(p.date||''));
+    }catch(e2){}
+    if(landed){
+      FLASH=(p.kind==='sale')
+        ? '✅ تم تسجيل المالك ('+p.name+') على شقة '+unitLabel(u)+' فعلًا بتاريخ '+p.date+' — حصل خطأ في تحديث الشاشة: '+m
+        : '✅ تم تقفيل المالك وتسليم شقة '+unitLabel(u)+' لـ'+HOZ+' فعلًا بتاريخ '+p.date+' — حصل خطأ في تحديث الشاشة: '+m;
+      try{ await loadUnit(u); }catch(e3){}
+      return;
+    }
     const box=document.getElementById('wMsg');
     if(box){box.style.display='block';box.textContent='خطأ: '+m;}
     const b2=document.getElementById('wGo'); if(b2){b2.disabled=false;b2.textContent='تأكيد';}
